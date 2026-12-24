@@ -16,10 +16,12 @@ import { DrawRematchScreen } from './components/DrawRematchScreen';
 import { PIECE_UNICODE } from './components/pieceSymbols';
 import { PromotionModal } from './components/PromotionModal';
 import { RewardSelectionScreen } from './components/RewardSelectionScreen';
+import { RunMap } from './components/RunMap';
 import { RunOutcomeScreen } from './components/RunOutcomeScreen';
 import { RunSetupScreen } from './components/RunSetupScreen';
 import { ScarSelectionScreen } from './components/ScarSelectionScreen';
 import { SelectedPieceInfo } from './components/SelectedPieceInfo';
+import { type ShopItem, ShopView } from './components/ShopView';
 import {
   type ActiveVariantId,
   MUTATION_METADATA,
@@ -31,6 +33,17 @@ import {
   getLegalMovesForSquare,
   getPieceAt,
 } from './core/engine';
+import {
+  addCoins,
+  advanceToNextNode,
+  createInitialRunState,
+  getCurrentNodeMeta,
+  getRunRng,
+  type Node2Branch,
+  type RunState as RogueRunState,
+  selectNode2Branch,
+  spendCoins,
+} from './core/run';
 import type {
   GameStatus,
   Move,
@@ -126,6 +139,15 @@ export function App() {
   const [runState, setRunState] = useState<RunState>(() => {
     return loadRunState() ?? createSetupRunState('full_16v16');
   });
+
+  // 5-Node Roguelite overlay state
+  const [rogueRun, setRogueRun] = useState<RogueRunState>(() =>
+    createInitialRunState()
+  );
+  const [showRunMap, setShowRunMap] = useState(false);
+  const [showShop, setShowShop] = useState(false);
+  const [purchasedShopIds, setPurchasedShopIds] = useState<string[]>([]);
+
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
   const [blackControl, setBlackControl] = useState<BlackControlMode>('smart_ai');
@@ -166,6 +188,8 @@ export function App() {
 
   useEffect(() => {
     if (
+      showRunMap ||
+      showShop ||
       blackControl === 'manual' ||
       runState.phase !== 'in_battle' ||
       !gameState ||
@@ -184,9 +208,16 @@ export function App() {
 
     const timer = window.setTimeout(() => {
       if (blackControl === 'smart_ai') {
-        const result = chooseBestAIAction(gameState, {
+        const nodeMeta = getCurrentNodeMeta(rogueRun);
+        const aiConfig = nodeMeta.aiConfig ?? {
           maxDepth: 3,
+          subOptimalChance: 0,
+          topK: 2,
+        };
+        const result = chooseBestAIAction(gameState, {
+          ...aiConfig,
           maxTimeMs: 2400,
+          rng: getRunRng(rogueRun),
         });
         if (result) {
           setLastAiInfo({
@@ -234,7 +265,16 @@ export function App() {
     }, 120);
 
     return () => window.clearTimeout(timer);
-  }, [blackControl, runState, gameState, lastPlayerMove, prevAiScore]);
+  }, [
+    showRunMap,
+    showShop,
+    blackControl,
+    runState,
+    gameState,
+    lastPlayerMove,
+    prevAiScore,
+    rogueRun,
+  ]);
 
   const activeSelectedSquare =
     gameState?.turnPhase === 'bonus_action'
@@ -286,6 +326,10 @@ export function App() {
 
   function handleStartNormalRun(boardMode: BoardMode) {
     setRunState(createNewRunState({ boardMode }));
+    setRogueRun(createInitialRunState());
+    setPurchasedShopIds([]);
+    setShowShop(false);
+    setShowRunMap(true);
     resetBattleUiState();
   }
 
@@ -294,12 +338,56 @@ export function App() {
     boardMode: BoardMode
   ) {
     setRunState(createNewRunState({ debugVariant: variant, boardMode }));
+    setRogueRun(createInitialRunState());
+    setPurchasedShopIds([]);
+    setShowShop(false);
+    setShowRunMap(true);
     resetBattleUiState();
   }
 
   function handleAbandonToSetup() {
     setRunState(createSetupRunState(runState.boardMode));
+    setRogueRun(createInitialRunState());
+    setPurchasedShopIds([]);
+    setShowRunMap(false);
+    setShowShop(false);
     resetBattleUiState();
+  }
+
+  function handleSelectNode2Branch(branch: Node2Branch) {
+    setRogueRun((prev) => selectNode2Branch(prev, branch));
+  }
+
+  function handleEnterCurrentNode() {
+    const nodeMeta = getCurrentNodeMeta(rogueRun);
+    if (nodeMeta.type === 'shop') {
+      setShowRunMap(false);
+      setShowShop(true);
+      return;
+    }
+    if (nodeMeta.type === 'branch_mystery') {
+      // Placeholder event acak: dapat koin awal lalu lanjut ke Node 3 (Shop)
+      setRogueRun((prev) =>
+        advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
+      );
+      return;
+    }
+    setShowRunMap(false);
+    setShowShop(false);
+  }
+
+  function handleBuyShopItem(item: ShopItem) {
+    if (purchasedShopIds.includes(item.id) || rogueRun.coins < item.price) {
+      return;
+    }
+    setRogueRun((prev) => spendCoins(prev, item.price));
+    setPurchasedShopIds((prev) => [...prev, item.id]);
+  }
+
+  function handleLeaveShop() {
+    setShowShop(false);
+    setRogueRun((prev) => advanceToNextNode(prev));
+    setShowRunMap(true);
   }
 
   function handleConfirmResign() {
@@ -456,7 +544,12 @@ export function App() {
   }
 
   function handleSelectReward(selection: RewardSelection) {
+    const nodeMeta = getCurrentNodeMeta(rogueRun);
     setRunState((prev) => chooseRewardAndAdvance(prev, selection));
+    setRogueRun((prev) =>
+      advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
+    );
+    setShowRunMap(true);
     resetBattleUiState();
   }
 
@@ -471,6 +564,49 @@ export function App() {
         <RunSetupScreen
           onStartNormalRun={handleStartNormalRun}
           onStartDebugRun={handleStartDebugRun}
+        />
+      </main>
+    );
+  }
+
+  if (showRunMap) {
+    return (
+      <main className="chess-bg-pattern flex min-h-screen flex-col items-center justify-center gap-4 px-4 py-10 text-stone-100">
+        <RunMap
+          run={rogueRun}
+          onSelectBranch={handleSelectNode2Branch}
+          onEnterNode={handleEnterCurrentNode}
+        />
+
+        {import.meta.env.DEV && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-zinc-950/80 px-3 py-2 text-xs">
+            <span className="font-mono text-amber-300">[DEV]</span>
+            <button
+              type="button"
+              onClick={() => {
+                const nodeMeta = getCurrentNodeMeta(rogueRun);
+                setRogueRun((prev) =>
+                  advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
+                );
+              }}
+              className="rounded bg-amber-500/20 px-2 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+            >
+              Simulate Win Node (+Coins & Next)
+            </button>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  if (showShop) {
+    return (
+      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+        <ShopView
+          coins={rogueRun.coins}
+          purchasedIds={purchasedShopIds}
+          onBuy={handleBuyShopItem}
+          onLeave={handleLeaveShop}
         />
       </main>
     );
@@ -557,6 +693,7 @@ export function App() {
     runState.battleNumber,
     runState.boardMode
   );
+  const currentNodeMeta = getCurrentNodeMeta(rogueRun);
   const isGameOver =
     gameState.status !== 'playing' && gameState.status !== 'check';
   const statusText = formatStatus(
@@ -665,12 +802,18 @@ export function App() {
         <aside className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-stone-800 bg-stone-900 p-3.5 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto">
           {/* Header Battle di atas Battle Status */}
           <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-stone-100">
                 {battleDef.title}
               </h1>
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                Node {rogueRun.currentNode}/5 · {currentNodeMeta.label}
+              </span>
               <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
                 {runState.boardMode === 'full_16v16' ? '16v16' : '8v8'}
+              </span>
+              <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                {rogueRun.coins}c
               </span>
               {runState.rematchUsedForBattle && (
                 <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-950">
