@@ -13,6 +13,10 @@ import {
 } from './components/BoardPlayerBar';
 import { ChessBoard } from './components/ChessBoard';
 import { DrawRematchScreen } from './components/DrawRematchScreen';
+import {
+  type MysteryChoice,
+  MysteryEventView,
+} from './components/MysteryEventView';
 import { PIECE_UNICODE } from './components/pieceSymbols';
 import { PromotionModal } from './components/PromotionModal';
 import { RewardSelectionScreen } from './components/RewardSelectionScreen';
@@ -146,7 +150,9 @@ export function App() {
   );
   const [showRunMap, setShowRunMap] = useState(false);
   const [showShop, setShowShop] = useState(false);
+  const [showMysteryEvent, setShowMysteryEvent] = useState(false);
   const [purchasedShopIds, setPurchasedShopIds] = useState<string[]>([]);
+  const [forbiddenRelics, setForbiddenRelics] = useState(0);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
@@ -190,6 +196,7 @@ export function App() {
     if (
       showRunMap ||
       showShop ||
+      showMysteryEvent ||
       blackControl === 'manual' ||
       runState.phase !== 'in_battle' ||
       !gameState ||
@@ -268,6 +275,7 @@ export function App() {
   }, [
     showRunMap,
     showShop,
+    showMysteryEvent,
     blackControl,
     runState,
     gameState,
@@ -324,11 +332,23 @@ export function App() {
     setLastAiInfo(null);
   }
 
+  function cleanseOneScar() {
+    setRunState((prev) => {
+      const idx = prev.army.findIndex((p) => Boolean(p.scar));
+      if (idx === -1) return prev;
+      const nextArmy = [...prev.army];
+      nextArmy[idx] = { ...nextArmy[idx], scar: null };
+      return { ...prev, army: nextArmy };
+    });
+  }
+
   function handleStartNormalRun(boardMode: BoardMode) {
     setRunState(createNewRunState({ boardMode }));
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
+    setForbiddenRelics(0);
     setShowShop(false);
+    setShowMysteryEvent(false);
     setShowRunMap(true);
     resetBattleUiState();
   }
@@ -340,7 +360,9 @@ export function App() {
     setRunState(createNewRunState({ debugVariant: variant, boardMode }));
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
+    setForbiddenRelics(0);
     setShowShop(false);
+    setShowMysteryEvent(false);
     setShowRunMap(true);
     resetBattleUiState();
   }
@@ -349,8 +371,10 @@ export function App() {
     setRunState(createSetupRunState(runState.boardMode));
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
+    setForbiddenRelics(0);
     setShowRunMap(false);
     setShowShop(false);
+    setShowMysteryEvent(false);
     resetBattleUiState();
   }
 
@@ -362,18 +386,31 @@ export function App() {
     const nodeMeta = getCurrentNodeMeta(rogueRun);
     if (nodeMeta.type === 'shop') {
       setShowRunMap(false);
+      setShowMysteryEvent(false);
       setShowShop(true);
       return;
     }
     if (nodeMeta.type === 'branch_mystery') {
-      // Placeholder event acak: dapat koin awal lalu lanjut ke Node 3 (Shop)
-      setRogueRun((prev) =>
-        advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
-      );
+      setShowRunMap(false);
+      setShowShop(false);
+      setShowMysteryEvent(true);
       return;
     }
     setShowRunMap(false);
     setShowShop(false);
+    setShowMysteryEvent(false);
+  }
+
+  function handleSelectMysteryChoice(choice: MysteryChoice) {
+    if (choice.cleansesScar) {
+      cleanseOneScar();
+    }
+    if (choice.grantsRelic) {
+      setForbiddenRelics((prev) => prev + 1);
+    }
+    setRogueRun((prev) => advanceToNextNode(addCoins(prev, choice.coinDelta)));
+    setShowMysteryEvent(false);
+    setShowRunMap(true);
   }
 
   function handleBuyShopItem(item: ShopItem) {
@@ -382,6 +419,12 @@ export function App() {
     }
     setRogueRun((prev) => spendCoins(prev, item.price));
     setPurchasedShopIds((prev) => [...prev, item.id]);
+
+    if (item.id === 'cleanse_scar') {
+      cleanseOneScar();
+    } else if (item.id === 'forbidden_relic') {
+      setForbiddenRelics((prev) => prev + 1);
+    }
   }
 
   function handleLeaveShop() {
@@ -599,6 +642,17 @@ export function App() {
     );
   }
 
+  if (showMysteryEvent) {
+    return (
+      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+        <MysteryEventView
+          seed={rogueRun.seed}
+          onSelectChoice={handleSelectMysteryChoice}
+        />
+      </main>
+    );
+  }
+
   if (showShop) {
     return (
       <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
@@ -715,7 +769,7 @@ export function App() {
     <main className="chess-bg-pattern min-h-screen px-3 py-2.5 text-stone-100 lg:h-screen lg:overflow-hidden">
       <div className="mx-auto flex h-full max-w-6xl flex-col items-center gap-4 lg:flex-row lg:items-center lg:justify-center lg:gap-6">
         <div className="flex flex-col items-center gap-1.5">
-          {/* AI Opponent Header (Kompak: Avatar + Nama + Banter + Bidak Tertangkap + Poin) */}
+          {/* AI Opponent Header */}
           <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-1.5 shadow">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <div
@@ -789,7 +843,6 @@ export function App() {
             onSquareClick={handleSquareClick}
           />
 
-          {/* Bottom Bar: Player (White) + Captured Black Pieces + Material Lead */}
           <BoardPlayerBar
             side="white"
             label="You (White)"
@@ -800,7 +853,6 @@ export function App() {
         </div>
 
         <aside className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-stone-800 bg-stone-900 p-3.5 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto">
-          {/* Header Battle di atas Battle Status */}
           <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-bold tracking-tight text-stone-100">
@@ -815,6 +867,11 @@ export function App() {
               <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
                 {rogueRun.coins}c
               </span>
+              {forbiddenRelics > 0 && (
+                <span className="rounded bg-purple-900/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-200">
+                  Relic ×{forbiddenRelics}
+                </span>
+              )}
               {runState.rematchUsedForBattle && (
                 <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-950">
                   Rematch
@@ -927,7 +984,6 @@ export function App() {
             <SelectedPieceInfo piece={inspectedPiece} />
           </div>
 
-          {/* Kontrol debug Black Opponent hanya tampil saat development */}
           {import.meta.env.DEV && (
             <div className="rounded-lg border border-stone-800 bg-stone-950/70 p-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
