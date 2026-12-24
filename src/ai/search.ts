@@ -4,6 +4,7 @@ import {
   skipBonusAction,
   squareToCoord,
 } from '../core/engine';
+import type { SeededRng } from '../core/rng';
 import type { GameState, Move, Side } from '../core/types';
 import { evaluateGameState, MATE_SCORE, PIECE_VALUES } from './evaluator';
 
@@ -14,6 +15,12 @@ export type AIAction =
 export interface AISearchOptions {
   maxDepth?: number;
   maxTimeMs?: number;
+  /** Probability (0..1) of picking a sub-optimal move from the top candidates. */
+  subOptimalChance?: number;
+  /** How many top-ranked moves to consider when sub-optimal triggers (default 3). */
+  topK?: number;
+  /** Optional seeded RNG for reproducible sub-optimal choices. */
+  rng?: SeededRng;
 }
 
 export interface AISearchResult {
@@ -29,6 +36,11 @@ interface SearchContext {
   deadlineMs: number;
   nodesEvaluated: number;
   aborted: boolean;
+}
+
+interface ScoredAction {
+  action: AIAction;
+  score: number;
 }
 
 function getMoveOrderScore(move: Move): number {
@@ -171,7 +183,7 @@ function alphaBeta(
 /**
  * Selects the best legal action (Move or Skip Bonus) for `state.sideToMove`
  * using the shared rules engine with iterative-deepening Alpha-Beta search.
- * Targets <= 3s per move (Spec 8.3) and detects forced Mate-in-2 (depth 3).
+ * Supports optional sub-optimal move selection for roguelite node difficulty scaling.
  */
 export function chooseBestAIAction(
   state: GameState,
@@ -193,6 +205,7 @@ export function chooseBestAIAction(
 
   let bestAction = rootActions[0].action;
   let bestScore = -Infinity;
+  let lastCompletedScored: ScoredAction[] = [];
   let depthReached = 0;
   let totalNodes = 0;
 
@@ -206,6 +219,7 @@ export function chooseBestAIAction(
 
     let currentBestAction = rootActions[0].action;
     let currentBestScore = -Infinity;
+    const currentScored: ScoredAction[] = [];
     let alpha = -Infinity;
     const beta = Infinity;
 
@@ -230,6 +244,7 @@ export function chooseBestAIAction(
       if (ctx.aborted) {
         break;
       }
+      currentScored.push({ action: entry.action, score: val });
       if (val > currentBestScore) {
         currentBestScore = val;
         currentBestAction = entry.action;
@@ -245,6 +260,8 @@ export function chooseBestAIAction(
       break;
     }
 
+    currentScored.sort((a, b) => b.score - a.score);
+    lastCompletedScored = currentScored;
     bestAction = currentBestAction;
     bestScore = currentBestScore;
     depthReached = depth;
@@ -256,6 +273,26 @@ export function chooseBestAIAction(
 
     if (Date.now() >= deadlineMs) {
       break;
+    }
+  }
+
+  // Optional sub-optimal move selection for roguelite difficulty curve.
+  const subOptimalChance = options.subOptimalChance ?? 0;
+  const topK = Math.max(2, options.topK ?? 3);
+  const canPickSubOptimal =
+    subOptimalChance > 0 &&
+    bestScore < MATE_SCORE - 50 &&
+    lastCompletedScored.length > 1;
+
+  if (canPickSubOptimal) {
+    const roll = options.rng ? options.rng.next() : Math.random();
+    if (roll < subOptimalChance) {
+      const alternatives = lastCompletedScored.slice(1, topK);
+      const chosen = options.rng
+        ? options.rng.pick(alternatives)
+        : alternatives[Math.floor(Math.random() * alternatives.length)];
+      bestAction = chosen.action;
+      bestScore = chosen.score;
     }
   }
 
