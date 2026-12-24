@@ -103,7 +103,7 @@ export const MUTATION_METADATA: Record<
 
 export const SCAR_METADATA: Record<
   ActiveScarId,
-  { name: string; shortCode: string; basePiece: PieceType; description: string }
+  { name: string; shortCode: string; basePiece?: PieceType; description: string }
 > = {
   wounded_knight: {
     name: 'Wounded Knight',
@@ -112,12 +112,18 @@ export const SCAR_METADATA: Record<
     description:
       'Kehilangan kemampuan melompat pada gerak L (2 kotak jalur orthogonal harus kosong). Mendapat gerak tambahan 1 kotak orthogonal kosong (no capture/check).',
   },
+  martyr_scar: {
+    name: 'Martyr Scar',
+    shortCode: 'MS',
+    description:
+      'Jika bidak ini ditangkap oleh lawan (selain King), bidak penyerang ikut hancur bersama dirinya.',
+  },
 };
 
 /**
- * Starting formation per Technical Errata v0.2.1 (E1):
- * White: Rook a1, Knight b1 & f1, Bishop c1, Queen d1, King e1, Pawn a2 & d2.
- * Black: Rook a8, Knight b8 & f8, Bishop c8, Queen d8, King e8, Pawn a7 & d7.
+- Starting formation per Technical Errata v0.2.1 (E1):
+- White: Rook a1, Knight b1 & f1, Bishop c1, Queen d1, King e1, Pawn a2 & d2.
+- Black: Rook a8, Knight b8 & f8, Bishop c8, Queen d8, King e8, Pawn a7 & d7.
  */
 export const STARTING_FORMATION: readonly StartingPieceSpec[] = [
   // White (8 pieces)

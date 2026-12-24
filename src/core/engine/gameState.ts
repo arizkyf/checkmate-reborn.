@@ -242,8 +242,9 @@ function getTriggeredBonusAction(
 }
 
 /**
- * Validates and applies a Move, returning a new immutable GameState.
- * Supports multi-action turns (Phantom Step and Bloodbound Retreat) per Errata E2, E4 & E9.
+- Validates and applies a Move, returning a new immutable GameState.
+- Supports multi-action turns (Phantom Step and Bloodbound Retreat) per Errata E2, E4 & E9.
+- Supports Martyr Scar mutual destruction when a piece with `martyr_scar` is captured by a non-King.
  */
 export function applyMove(state: GameState, move: Move): GameState {
   if (state.status !== 'playing' && state.status !== 'check') {
@@ -273,6 +274,16 @@ export function applyMove(state: GameState, move: Move): GameState {
     matchedMove.pieceType === 'pawn' || capturedPiece
       ? 0
       : state.halfMoveClock + 1;
+
+  // Martyr Scar: if the captured piece has `martyr_scar`, the attacking non-King piece is also destroyed.
+  if (
+    capturedPiece?.scar === 'martyr_scar' &&
+    movingPieceBefore &&
+    movingPieceBefore.type !== 'king'
+  ) {
+    delete nextBoard[matchedMove.to];
+    return finalizeTurn(state, nextBoard, nextHalfMoveClock, matchedMove);
+  }
 
   if (movingPieceBefore && matchedMove.capturedPieceId) {
     const opponent = getOpponentSide(state.sideToMove);
@@ -331,10 +342,10 @@ export function applyMove(state: GameState, move: Move): GameState {
 }
 
 /**
- * Skips the optional bonus action during `turnPhase === 'bonus_action'`.
- * - For Phantom Step: marks `abilityUsed = true` (Errata E4).
- * - For Bloodbound Retreat: forfeits this capture's retreat immediately without
- *   altering `abilityState.abilityUsed` (Errata E2).
+- Skips the optional bonus action during `turnPhase === 'bonus_action'`.
+- - For Phantom Step: marks `abilityUsed = true` (Errata E4).
+- - For Bloodbound Retreat: forfeits this capture's retreat immediately without
+-   altering `abilityState.abilityUsed` (Errata E2).
  */
 export function skipBonusAction(state: GameState): GameState {
   if (state.status !== 'playing' && state.status !== 'check') {

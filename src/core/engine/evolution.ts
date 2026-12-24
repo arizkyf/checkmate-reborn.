@@ -23,8 +23,8 @@ const ORTHOGONAL_DIRS: readonly [number, number][] = [
 ];
 
 /**
- * Validates that a piece's Variant, Mutation, and Scar combination is legal
- * under Prototype v0.2 and Technical Errata v0.2.1 (E3 & E8).
+- Validates that a piece's Variant, Mutation, and Scar combination is legal
+- under Prototype v0.2 and Technical Errata v0.2.1 (E3 & E8).
  */
 export function validatePieceEvolution(
   pieceType: PieceType,
@@ -38,7 +38,11 @@ export function validatePieceEvolution(
     );
   }
 
-  if (scar !== null && SCAR_METADATA[scar].basePiece !== pieceType) {
+  if (
+    scar !== null &&
+    SCAR_METADATA[scar].basePiece !== undefined &&
+    SCAR_METADATA[scar].basePiece !== pieceType
+  ) {
     throw new Error(
       `Scar "${scar}" requires base piece "${SCAR_METADATA[scar].basePiece}", got "${pieceType}"`
     );
@@ -52,8 +56,8 @@ export function validatePieceEvolution(
 }
 
 /**
- * Returns true if both squares along the 2-step orthogonal leg of a Knight L-move
- * from `from` to `to` are unoccupied (Spec 6.2 & Errata E6).
+- Returns true if both squares along the 2-step orthogonal leg of a Knight L-move
+- from `from` to `to` are unoccupied (Spec 6.2 & Errata E6).
  */
 export function isWoundedKnightPathClear(
   board: BoardMap,
@@ -94,8 +98,8 @@ export function isWoundedKnightPathClear(
 }
 
 /**
- * Generates the extra 1-square orthogonal non-capture moves for Wounded Knight (Spec 6.2).
- * King safety and no-check restrictions are enforced in legalMoves.ts.
+- Generates the extra 1-square orthogonal non-capture moves for Wounded Knight (Spec 6.2).
+- King safety and no-check restrictions are enforced in legalMoves.ts.
  */
 export function generateWoundedStepMoves(
   board: BoardMap,
@@ -126,8 +130,8 @@ export function generateWoundedStepMoves(
 }
 
 /**
- * Generates the 1-square backward retreat toward the player's home rank
- * for a Bloodbound piece after a successful capture (Spec 6.1, Errata E2).
+- Generates the 1-square backward retreat toward the player's home rank
+- for a Bloodbound piece after a successful capture (Spec 6.1, Errata E2).
  */
 export function generateBloodboundRetreatMoves(
   board: BoardMap,

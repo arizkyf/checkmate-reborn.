@@ -27,7 +27,7 @@ export type VariantId = 'phantom_knight' | 'guardian_pawn' | 'siege_rook' | null
 
 export type MutationId = 'bloodbound' | null;
 
-export type ScarId = 'wounded_knight' | null;
+export type ScarId = 'wounded_knight' | 'martyr_scar' | null;
 
 export type TurnPhase = 'main_action' | 'bonus_action';
 
