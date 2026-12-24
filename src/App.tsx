@@ -361,9 +361,60 @@ export function App() {
     setRunState((prev) => {
       const idx = prev.army.findIndex((p) => Boolean(p.scar));
       if (idx === -1) return prev;
+      const targetId = prev.army[idx].id;
       const nextArmy = [...prev.army];
       nextArmy[idx] = { ...nextArmy[idx], scar: null };
-      return { ...prev, army: nextArmy };
+
+      let nextGameState = prev.currentGameState;
+      if (prev.currentGameState) {
+        const nextBoard = { ...prev.currentGameState.board };
+        for (const [sq, piece] of Object.entries(nextBoard) as Array<
+          [Square, (typeof nextBoard)[Square]]
+        >) {
+          if (piece && piece.id === targetId) {
+            nextBoard[sq] = { ...piece, scar: null };
+          }
+        }
+        nextGameState = { ...prev.currentGameState, board: nextBoard };
+      }
+
+      return { ...prev, army: nextArmy, currentGameState: nextGameState };
+    });
+  }
+
+  function applyRandomMutation() {
+    const mutationIds = Object.keys(MUTATION_METADATA) as Array<
+      keyof typeof MUTATION_METADATA
+    >;
+    if (mutationIds.length === 0) return;
+
+    const rng = getRunRng(rogueRun);
+    const chosenMutation = rng.pick(mutationIds);
+
+    setRunState((prev) => {
+      const candidates = prev.army
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => p.type !== 'king' && !p.mutation);
+      if (candidates.length === 0) return prev;
+
+      const target = rng.pick(candidates);
+      const nextArmy = [...prev.army];
+      nextArmy[target.idx] = { ...target.p, mutation: chosenMutation };
+
+      let nextGameState = prev.currentGameState;
+      if (prev.currentGameState) {
+        const nextBoard = { ...prev.currentGameState.board };
+        for (const [sq, piece] of Object.entries(nextBoard) as Array<
+          [Square, (typeof nextBoard)[Square]]
+        >) {
+          if (piece && piece.id === target.p.id) {
+            nextBoard[sq] = { ...piece, mutation: chosenMutation };
+          }
+        }
+        nextGameState = { ...prev.currentGameState, board: nextBoard };
+      }
+
+      return { ...prev, army: nextArmy, currentGameState: nextGameState };
     });
   }
 
@@ -450,6 +501,8 @@ export function App() {
 
     if (item.id === 'cleanse_scar') {
       cleanseOneScar();
+    } else if (item.id === 'mutation_scroll') {
+      applyRandomMutation();
     } else if (item.id === 'forbidden_relic') {
       setForbiddenRelics((prev) => prev + 1);
     }
