@@ -13,6 +13,7 @@ import {
 } from './components/BoardPlayerBar';
 import { ChessBoard } from './components/ChessBoard';
 import { DrawRematchScreen } from './components/DrawRematchScreen';
+import { MetaStatsPanel } from './components/MetaStatsPanel';
 import {
   type MysteryChoice,
   MysteryEventView,
@@ -75,6 +76,12 @@ import {
   skipBattleBonus,
   startDrawRematch,
 } from './state';
+import {
+  loadMetaProgression,
+  type MetaProgression,
+  recordBattleWin,
+  recordRunEnd,
+} from './state/metaProgression';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
 
 type BlackControlMode = 'smart_ai' | 'random' | 'manual';
@@ -150,6 +157,9 @@ export function App() {
   const [rogueRun, setRogueRun] = useState<RogueRunState>(() =>
     createInitialRunState()
   );
+  const [meta, setMeta] = useState<MetaProgression>(() =>
+    loadMetaProgression()
+  );
   const [showRunMap, setShowRunMap] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showMysteryEvent, setShowMysteryEvent] = useState(false);
@@ -190,6 +200,13 @@ export function App() {
     ) {
       archivePlaytestLog(runState.playtestLog);
       void uploadPlaytestLogToSheet(runState.playtestLog);
+      setMeta((prev) =>
+        recordRunEnd(
+          prev,
+          runState.phase === 'run_victory' ? 'victory' : 'defeat',
+          runState.battleNumber
+        )
+      );
     }
   }, [runState]);
 
@@ -723,6 +740,7 @@ export function App() {
 
   function handleSelectReward(selection: RewardSelection) {
     const nodeMeta = getCurrentNodeMeta(rogueRun);
+    setMeta((prev) => recordBattleWin(prev, runState.battleNumber));
     setRunState((prev) => chooseRewardAndAdvance(prev, selection));
     setRogueRun((prev) =>
       advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
@@ -739,6 +757,7 @@ export function App() {
   if (runState.phase === 'run_setup') {
     return (
       <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
+        <MetaStatsPanel meta={meta} />
         <RunSetupScreen
           onStartNormalRun={handleStartNormalRun}
           onStartDebugRun={handleStartDebugRun}
