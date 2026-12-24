@@ -95,6 +95,7 @@ import {
 } from './state/metaProgression';
 import type { MetaUpgradeId } from './state/metaUpgrades';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
+import { isSfxMuted, playSfx, setSfxMuted } from './state/soundEffect';
 import {
   clearTombstone,
   loadTombstone,
@@ -207,6 +208,10 @@ export function App() {
   const seenAchievementIdsRef = useRef<Set<string>>(
     new Set(extractAchievementIds(loadMetaProgression()))
   );
+  const [sfxMuted, setSfxMutedState] = useState<boolean>(() => isSfxMuted());
+  const prevHistoryLengthRef = useRef<number>(
+    loadRunState()?.currentGameState?.moveHistory.length ?? 0
+  );
 
   const [tombstone, setTombstone] = useState<TombstoneData | null>(() =>
     loadTombstone()
@@ -246,6 +251,14 @@ export function App() {
     options: Move[];
   } | null>(null);
 
+  function handleToggleSfxMute() {
+    setSfxMutedState((prev) => {
+      const next = !prev;
+      setSfxMuted(next);
+      return next;
+    });
+  }
+
   function commitMeta(updater: (prev: MetaProgression) => MetaProgression) {
     setMeta((prev) => {
       const next = updater(prev);
@@ -258,6 +271,7 @@ export function App() {
         for (const id of newlyUnlocked) {
           seenAchievementIdsRef.current.add(id);
         }
+        playSfx('achievement');
         setAchievementToasts((queue) => [
           ...queue,
           ...newlyUnlocked.map((id) => ({
@@ -279,6 +293,29 @@ export function App() {
     }, 3500);
     return () => window.clearTimeout(timer);
   }, [achievementToasts]);
+
+  useEffect(() => {
+    const history = runState.currentGameState?.moveHistory;
+    if (!history) {
+      prevHistoryLengthRef.current = 0;
+      return;
+    }
+
+    if (history.length > prevHistoryLengthRef.current) {
+      const latest = history[history.length - 1];
+      if (latest.move.specialAction === 'martyr_explosion') {
+        playSfx('martyr');
+      } else if (latest.isCheck) {
+        playSfx('check');
+      } else if (latest.move.capturedPieceType) {
+        playSfx('capture');
+      } else {
+        playSfx('move');
+      }
+    }
+
+    prevHistoryLengthRef.current = history.length;
+  }, [runState.currentGameState?.moveHistory]);
 
   useEffect(() => {
     if (runState.phase === 'run_setup') {
@@ -552,6 +589,7 @@ export function App() {
     setSwapFirstSquare(null);
     setLastBossPulseTurn(null);
     lastPulseRef.current = null;
+    prevHistoryLengthRef.current = 0;
   }
 
   function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
@@ -566,6 +604,7 @@ export function App() {
     clearTombstone();
     setTombstone(null);
     applyRandomMutation();
+    playSfx('tombstone');
     setBanter({
       tone: 'impressed',
       text: `Batu nisan di ${destination} terserap! Bidakmu mendapat Mutation.`,
@@ -828,6 +867,7 @@ export function App() {
     }
     setForbiddenRelics((prev) => prev - 1);
     setTimeFreezeActive(true);
+    playSfx('tombstone');
     setBanter({
       tone: 'impressed',
       text: 'Hei... curang! Kenapa waktuku dibekukan?!',
@@ -915,6 +955,7 @@ export function App() {
       setSwapFateMode(false);
       setSwapFirstSquare(null);
       setSelectedSquare(null);
+      playSfx('move');
       setBanter({
         tone: 'impressed',
         text: `Swap Fate! Posisi ${swapFirstSquare.toUpperCase()} & ${square.toUpperCase()} tertukar.`,
@@ -1434,13 +1475,23 @@ export function App() {
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleAbandonToSetup}
-                className="rounded border border-stone-700 bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
-              >
-                Main Menu
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleSfxMute}
+                  title={sfxMuted ? 'Unmute SFX' : 'Mute SFX'}
+                  className="rounded border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
+                >
+                  {sfxMuted ? '🔇 Muted' : '🔊 SFX'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAbandonToSetup}
+                  className="rounded border border-stone-700 bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
+                >
+                  Main Menu
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-2">
