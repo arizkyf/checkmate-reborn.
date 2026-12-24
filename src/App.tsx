@@ -81,6 +81,7 @@ import {
   type MetaProgression,
   recordBattleWin,
   recordRunEnd,
+  unlockAchievements,
 } from './state/metaProgression';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
 
@@ -194,21 +195,62 @@ export function App() {
       saveRunState(runState);
     }
 
+    if (runState.phase === 'draw_rematch') {
+      setMeta((prev) => {
+        const { meta: next } = unlockAchievements(prev, {
+          outcome: 'draw',
+          battleNumber: runState.battleNumber,
+          coins: rogueRun.coins,
+        });
+        return next;
+      });
+    }
+
     if (
       (runState.phase === 'run_victory' || runState.phase === 'run_failed') &&
       runState.playtestLog
     ) {
       archivePlaytestLog(runState.playtestLog);
       void uploadPlaytestLogToSheet(runState.playtestLog);
+
+      const hasAnyScar = runState.army.some((p) => Boolean(p.scar));
+      const hasAnyVariant = runState.army.some((p) => Boolean(p.variant));
+      const triggeredMartyrExplosion =
+        runState.currentGameState?.moveHistory.some(
+          (h) => h.move.specialAction === 'martyr_explosion'
+        ) ?? false;
+
       setMeta((prev) =>
         recordRunEnd(
           prev,
           runState.phase === 'run_victory' ? 'victory' : 'defeat',
-          runState.battleNumber
+          runState.battleNumber,
+          {
+            turnNumber: runState.currentGameState?.turnNumber,
+            coins: rogueRun.coins,
+            forbiddenRelics,
+            hasAnyScar,
+            hasAnyVariant,
+            triggeredMartyrExplosion,
+          }
         )
       );
     }
-  }, [runState]);
+  }, [runState, rogueRun.coins, forbiddenRelics]);
+
+  // Trigger achievement High Roller saat koin >= 50
+  useEffect(() => {
+    if (rogueRun.coins >= 50) {
+      setMeta((prev) => {
+        const { meta: next } = unlockAchievements(prev, {
+          outcome: 'battle_win',
+          battleNumber: 0,
+          coins: rogueRun.coins,
+        });
+        return next;
+      });
+    }
+  }, [rogueRun.coins]);
 
   const gameState = runState.currentGameState;
 
@@ -377,9 +419,11 @@ export function App() {
   }
 
   function cleanseOneScar() {
+    let didCleanse = false;
     setRunState((prev) => {
       const idx = prev.army.findIndex((p) => Boolean(p.scar));
       if (idx === -1) return prev;
+      didCleanse = true;
       const targetId = prev.army[idx].id;
       const nextArmy = [...prev.army];
       nextArmy[idx] = { ...nextArmy[idx], scar: null };
@@ -399,6 +443,17 @@ export function App() {
 
       return { ...prev, army: nextArmy, currentGameState: nextGameState };
     });
+
+    if (didCleanse) {
+      setMeta((prev) => {
+        const { meta: next } = unlockAchievements(prev, {
+          outcome: 'battle_win',
+          battleNumber: 0,
+          cleansedScar: true,
+        });
+        return next;
+      });
+    }
   }
 
   function applyRandomMutation() {
@@ -577,6 +632,14 @@ export function App() {
       tone: 'impressed',
       text: 'Hei... curang! Kenapa waktuku dibekukan?!',
     });
+    setMeta((prev) => {
+      const { meta: next } = unlockAchievements(prev, {
+        outcome: 'battle_win',
+        battleNumber: 0,
+        usedTimeFreeze: true,
+      });
+      return next;
+    });
   }
 
   function handleLeaveShop() {
@@ -740,7 +803,21 @@ export function App() {
 
   function handleSelectReward(selection: RewardSelection) {
     const nodeMeta = getCurrentNodeMeta(rogueRun);
-    setMeta((prev) => recordBattleWin(prev, runState.battleNumber));
+    const hasAnyScar = runState.army.some((p) => Boolean(p.scar));
+    const hasAnyVariant = runState.army.some((p) => Boolean(p.variant));
+    const triggeredMartyrExplosion =
+      runState.currentGameState?.moveHistory.some(
+        (h) => h.move.specialAction === 'martyr_explosion'
+      ) ?? false;
+
+    setMeta((prev) =>
+      recordBattleWin(prev, runState.battleNumber, {
+        hasAnyScar,
+        hasAnyVariant,
+        triggeredMartyrExplosion,
+        coins: rogueRun.coins + nodeMeta.coinReward,
+      })
+    );
     setRunState((prev) => chooseRewardAndAdvance(prev, selection));
     setRogueRun((prev) =>
       advanceToNextNode(addCoins(prev, nodeMeta.coinReward))

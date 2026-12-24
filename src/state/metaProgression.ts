@@ -1,3 +1,9 @@
+import {
+  type AchievementCheckContext,
+  type AchievementDef,
+  evaluateNewAchievements,
+} from './achievements';
+
 export interface BattleWins {
   battle1: number;
   battle2: number;
@@ -85,30 +91,71 @@ export function saveMetaProgression(meta: MetaProgression): void {
   }
 }
 
+/**
+ * Mengecek dan membuka achievement baru berdasarkan context,
+ * sekaligus menambahkan hadiah Echo-nya.
+ */
+export function unlockAchievements(
+  meta: MetaProgression,
+  ctx: Omit<AchievementCheckContext, 'totalRuns' | 'alreadyUnlocked'>
+): { meta: MetaProgression; newlyUnlocked: AchievementDef[] } {
+  const newlyUnlocked = evaluateNewAchievements({
+    ...ctx,
+    totalRuns: meta.totalRuns,
+    alreadyUnlocked: meta.unlockedAchievements,
+  });
+
+  if (newlyUnlocked.length === 0) {
+    return { meta, newlyUnlocked: [] };
+  }
+
+  const bonusEchoes = newlyUnlocked.reduce((sum, a) => sum + a.echoReward, 0);
+  const next: MetaProgression = {
+    ...meta,
+    echoes: meta.echoes + bonusEchoes,
+    unlockedAchievements: [
+      ...meta.unlockedAchievements,
+      ...newlyUnlocked.map((a) => a.id),
+    ],
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  saveMetaProgression(next);
+  return { meta: next, newlyUnlocked };
+}
+
 export function recordBattleWin(
   meta: MetaProgression,
-  battleNumber: number
+  battleNumber: number,
+  extra?: Partial<Omit<AchievementCheckContext, 'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'>>
 ): MetaProgression {
   const nextWins = { ...meta.battleWins };
   if (battleNumber === 1) nextWins.battle1 += 1;
   else if (battleNumber === 2) nextWins.battle2 += 1;
   else if (battleNumber >= 3) nextWins.battle3 += 1;
 
-  const next: MetaProgression = {
+  const base: MetaProgression = {
     ...meta,
     battleWins: nextWins,
     echoes: meta.echoes + 10,
     lastUpdatedAt: new Date().toISOString(),
   };
 
-  saveMetaProgression(next);
-  return next;
+  const { meta: withAch } = unlockAchievements(base, {
+    ...extra,
+    outcome: 'battle_win',
+    battleNumber,
+  });
+
+  saveMetaProgression(withAch);
+  return withAch;
 }
 
 export function recordRunEnd(
   meta: MetaProgression,
   outcome: 'victory' | 'defeat',
-  finalBattleNumber: number
+  finalBattleNumber: number,
+  extra?: Partial<Omit<AchievementCheckContext, 'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'>>
 ): MetaProgression {
   const nextWins = { ...meta.battleWins };
   if (outcome === 'victory') {
@@ -118,7 +165,7 @@ export function recordRunEnd(
   }
 
   const echoBonus = outcome === 'victory' ? 50 : 15;
-  const next: MetaProgression = {
+  const base: MetaProgression = {
     ...meta,
     totalRuns: meta.totalRuns + 1,
     victories: meta.victories + (outcome === 'victory' ? 1 : 0),
@@ -128,8 +175,14 @@ export function recordRunEnd(
     lastUpdatedAt: new Date().toISOString(),
   };
 
-  saveMetaProgression(next);
-  return next;
+  const { meta: withAch } = unlockAchievements(base, {
+    ...extra,
+    outcome,
+    battleNumber: finalBattleNumber,
+  });
+
+  saveMetaProgression(withAch);
+  return withAch;
 }
 
 export function resetMetaProgression(): MetaProgression {
