@@ -282,7 +282,10 @@ export function applyMove(state: GameState, move: Move): GameState {
     movingPieceBefore.type !== 'king'
   ) {
     delete nextBoard[matchedMove.to];
-    return finalizeTurn(state, nextBoard, nextHalfMoveClock, matchedMove);
+    return finalizeTurn(state, nextBoard, nextHalfMoveClock, {
+      ...matchedMove,
+      specialAction: 'martyr_explosion',
+    });
   }
 
   if (movingPieceBefore && matchedMove.capturedPieceId) {

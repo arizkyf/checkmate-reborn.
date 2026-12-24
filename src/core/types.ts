@@ -64,6 +64,7 @@ export type SpecialActionKind =
   | 'siege_breaker'
   | 'bloodbound_retreat'
   | 'wounded_step'
+  | 'martyr_explosion'
   | 'castling_kingside'
   | 'castling_queenside';
 

@@ -123,6 +123,8 @@ function formatSpecialTag(action?: Move['specialAction']): string {
       return ' [Bloodbound Retreat]';
     case 'wounded_step':
       return ' [Wounded Step]';
+    case 'martyr_explosion':
+      return ' [Martyr]';
     case 'castling_kingside':
       return ' [O-O]';
     case 'castling_queenside':
