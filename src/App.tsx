@@ -95,6 +95,10 @@ import {
 } from './state/metaProgression';
 import type { MetaUpgradeId } from './state/metaUpgrades';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
+import {
+  downloadSaveSnapshotJson,
+  resetAllSaveData,
+} from './state/saveData';
 import { isSfxMuted, playSfx, setSfxMuted } from './state/soundEffect';
 import {
   clearTombstone,
@@ -209,6 +213,8 @@ export function App() {
     new Set(extractAchievementIds(loadMetaProgression()))
   );
   const [sfxMuted, setSfxMutedState] = useState<boolean>(() => isSfxMuted());
+  const [confirmResetSave, setConfirmResetSave] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const prevHistoryLengthRef = useRef<number>(
     loadRunState()?.currentGameState?.moveHistory.length ?? 0
   );
@@ -257,6 +263,29 @@ export function App() {
       setSfxMuted(next);
       return next;
     });
+  }
+
+  function handleExportSave() {
+    downloadSaveSnapshotJson();
+    setSaveNotice('Snapshot JSON berhasil diunduh.');
+  }
+
+  function handleResetSaveData() {
+    resetAllSaveData();
+    const freshMeta = loadMetaProgression();
+    seenAchievementIdsRef.current = new Set(extractAchievementIds(freshMeta));
+    setMeta(freshMeta);
+    setTombstone(null);
+    setRogueRun(createInitialRunState());
+    setRunState(createSetupRunState(runState.boardMode));
+    setPurchasedShopIds([]);
+    setForbiddenRelics(0);
+    setSwapFateCharges(1);
+    setSfxMutedState(false);
+    setAchievementToasts([]);
+    setConfirmResetSave(false);
+    setSaveNotice('Semua save data lokal berhasil direset.');
+    resetBattleUiState();
   }
 
   function commitMeta(updater: (prev: MetaProgression) => MetaProgression) {
@@ -728,6 +757,8 @@ export function App() {
     setForbiddenRelics(hasStartingRelic ? 1 : 0);
     setSwapFateCharges(1);
     setTimeFreezeActive(false);
+    setConfirmResetSave(false);
+    setSaveNotice(null);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowBloodAltar(false);
@@ -755,6 +786,8 @@ export function App() {
     setForbiddenRelics(hasStartingRelic ? 1 : 0);
     setSwapFateCharges(1);
     setTimeFreezeActive(false);
+    setConfirmResetSave(false);
+    setSaveNotice(null);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowBloodAltar(false);
@@ -773,6 +806,7 @@ export function App() {
     setForbiddenRelics(0);
     setSwapFateCharges(1);
     setTimeFreezeActive(false);
+    setConfirmResetSave(false);
     setShowRunMap(false);
     setShowShop(false);
     setShowMysteryEvent(false);
@@ -1134,6 +1168,52 @@ export function App() {
     return (
       <>
         <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
+          <div className="mx-auto mb-4 flex max-w-4xl flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-950/80 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-stone-300">Save Data</span>
+              {saveNotice && (
+                <span className="rounded bg-emerald-950/80 px-2 py-0.5 text-[11px] text-emerald-300 ring-1 ring-emerald-600/40">
+                  {saveNotice}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportSave}
+                className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 font-semibold text-stone-200 transition hover:bg-stone-700"
+              >
+                Export JSON
+              </button>
+              {!confirmResetSave ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetSave(true)}
+                  className="rounded-lg border border-rose-800/70 bg-rose-950/50 px-3 py-1.5 font-semibold text-rose-200 transition hover:bg-rose-900/70"
+                >
+                  Reset Save
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleResetSaveData}
+                    className="rounded-lg bg-rose-600 px-3 py-1.5 font-bold text-white transition hover:bg-rose-500"
+                  >
+                    Ya, Hapus Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetSave(false)}
+                    className="rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1.5 text-stone-300 hover:bg-stone-700"
+                  >
+                    Batal
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
           <MetaStatsPanel
             meta={meta}
             onPurchaseUpgrade={handlePurchaseMetaUpgrade}
