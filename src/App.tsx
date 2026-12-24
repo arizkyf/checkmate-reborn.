@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BANTER_AVATARS,
   type BanterMessage,
@@ -80,6 +80,7 @@ import {
   skipBattleBonus,
   startDrawRematch,
 } from './state';
+import { getBossMechanicForNode } from './state/bossMechanics';
 import {
   loadMetaProgression,
   type MetaProgression,
@@ -186,6 +187,10 @@ export function App() {
   const [swapFateCharges, setSwapFateCharges] = useState(1);
   const [swapFateMode, setSwapFateMode] = useState(false);
   const [swapFirstSquare, setSwapFirstSquare] = useState<Square | null>(null);
+  const [lastBossPulseTurn, setLastBossPulseTurn] = useState<number | null>(
+    null
+  );
+  const lastPulseRef = useRef<number | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
@@ -288,6 +293,10 @@ export function App() {
   }, [rogueRun.coins]);
 
   const gameState = runState.currentGameState;
+  const activeBossMechanic = useMemo(
+    () => getBossMechanicForNode(rogueRun.currentNode, runState.battleNumber),
+    [rogueRun.currentNode, runState.battleNumber]
+  );
 
   useEffect(() => {
     if (
@@ -360,17 +369,34 @@ export function App() {
 
           const statusAfter =
             nextRun.currentGameState?.status ?? gameState.status;
-          setBanter(
-            generateAIBanter({
-              theme: battleTheme,
-              playerMove: lastPlayerMove,
-              aiMove,
-              aiScore: result.score,
-              prevAiScore,
-              statusAfter,
-              turnNumber: gameState.turnNumber,
-            })
-          );
+          const nextTurn =
+            nextRun.currentGameState?.turnNumber ?? gameState.turnNumber;
+          const shouldTriggerBossPulse =
+            activeBossMechanic !== null &&
+            nextTurn > 0 &&
+            nextTurn % activeBossMechanic.triggerEveryTurns === 0 &&
+            lastPulseRef.current !== nextTurn;
+
+          if (shouldTriggerBossPulse && activeBossMechanic) {
+            lastPulseRef.current = nextTurn;
+            setLastBossPulseTurn(nextTurn);
+            setBanter({
+              tone: 'threat',
+              text: `[${activeBossMechanic.name}] ${activeBossMechanic.pulseBanter}`,
+            });
+          } else {
+            setBanter(
+              generateAIBanter({
+                theme: battleTheme,
+                playerMove: lastPlayerMove,
+                aiMove,
+                aiScore: result.score,
+                prevAiScore,
+                statusAfter,
+                turnNumber: gameState.turnNumber,
+              })
+            );
+          }
           setPrevAiScore(result.score);
           setRunState(nextRun);
           setSelectedSquare(null);
@@ -404,6 +430,7 @@ export function App() {
     lastPlayerMove,
     prevAiScore,
     rogueRun,
+    activeBossMechanic,
   ]);
 
   const activeSelectedSquare =
@@ -455,6 +482,8 @@ export function App() {
     setTimeFreezeActive(false);
     setSwapFateMode(false);
     setSwapFirstSquare(null);
+    setLastBossPulseTurn(null);
+    lastPulseRef.current = null;
   }
 
   function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
@@ -1274,6 +1303,15 @@ export function App() {
               <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                 Node {rogueRun.currentNode}/5 · {currentNodeMeta.label}
               </span>
+              {activeBossMechanic && (
+                <span
+                  title={activeBossMechanic.summary}
+                  className="rounded bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 ring-1 ring-rose-600/60"
+                >
+                  Boss: {activeBossMechanic.name}
+                  {lastBossPulseTurn !== null ? ` · T${lastBossPulseTurn}` : ''}
+                </span>
+              )}
               <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
                 {runState.boardMode === 'full_16v16' ? '16v16' : '8v8'}
               </span>
