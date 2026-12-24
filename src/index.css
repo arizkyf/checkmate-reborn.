@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+.chess-bg-pattern {
+  background-color: #0c0a09;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.08), transparent 55%),
+    linear-gradient(45deg, rgba(255, 255, 255, 0.02) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.02) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.02) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.02) 75%);
+  background-size: 100% 100%, 48px 48px, 48px 48px, 48px 48px, 48px 48px;
+  background-position: 0 0, 0 0, 0 24px, 24px -24px, -24px 0;
+}

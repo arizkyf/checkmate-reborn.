@@ -1,0 +1,914 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BANTER_AVATARS,
+  type BanterMessage,
+  chooseBestAIAction,
+  generateAIBanter,
+  generateDefeatedBanter,
+  generateResignBanter,
+} from './ai';
+import {
+  BoardPlayerBar,
+  computeMaterialSummary,
+} from './components/BoardPlayerBar';
+import { ChessBoard } from './components/ChessBoard';
+import { DrawRematchScreen } from './components/DrawRematchScreen';
+import { PIECE_UNICODE } from './components/pieceSymbols';
+import { PromotionModal } from './components/PromotionModal';
+import { RewardSelectionScreen } from './components/RewardSelectionScreen';
+import { RunOutcomeScreen } from './components/RunOutcomeScreen';
+import { RunSetupScreen } from './components/RunSetupScreen';
+import { ScarSelectionScreen } from './components/ScarSelectionScreen';
+import { SelectedPieceInfo } from './components/SelectedPieceInfo';
+import {
+  type ActiveVariantId,
+  MUTATION_METADATA,
+  SCAR_METADATA,
+  VARIANT_METADATA,
+} from './core/constants';
+import {
+  getAllPieces,
+  getLegalMovesForSquare,
+  getPieceAt,
+} from './core/engine';
+import type {
+  GameStatus,
+  Move,
+  PendingBonusAction,
+  PromotionPieceType,
+  Square,
+} from './core/types';
+import {
+  applyBattleMove,
+  archivePlaytestLog,
+  type BoardMode,
+  chooseRewardAndAdvance,
+  clearRunState,
+  createNewRunState,
+  createSetupRunState,
+  getAvailableRewards,
+  getBattleDefinition,
+  loadRunState,
+  pickRandomLegalAction,
+  resignBattle,
+  type RewardSelection,
+  type RunState,
+  saveRunState,
+  selectScarKnight,
+  skipBattleBonus,
+  startDrawRematch,
+} from './state';
+import { uploadPlaytestLogToSheet } from './state/playtestLog';
+
+type BlackControlMode = 'smart_ai' | 'random' | 'manual';
+
+function formatStatus(
+  status: GameStatus,
+  sideToMove: 'white' | 'black',
+  winner: 'white' | 'black' | null,
+  turnPhase: 'main_action' | 'bonus_action',
+  pendingBonus: PendingBonusAction | null
+): string {
+  const turnLabel = sideToMove === 'white' ? 'White' : 'Black';
+  if (turnPhase === 'bonus_action') {
+    const bonusLabel =
+      pendingBonus?.kind === 'bloodbound_retreat'
+        ? 'Bloodbound Retreat'
+        : 'Phantom Step';
+    return `${turnLabel} — ${bonusLabel} (Bonus Action)`;
+  }
+
+  switch (status) {
+    case 'playing':
+      return `${turnLabel} to move`;
+    case 'check':
+      return `${turnLabel} is in CHECK`;
+    case 'checkmate':
+      return `Checkmate — ${winner === 'white' ? 'White' : 'Black'} wins`;
+    case 'stalemate':
+      return 'Draw — Stalemate';
+    case 'draw_repetition':
+      return 'Draw — Threefold Repetition';
+    case 'draw_insufficient_material':
+      return 'Draw — Insufficient Material';
+    case 'draw_fifty_move':
+      return 'Draw — Fifty-Move Rule';
+  }
+}
+
+function formatSpecialTag(action?: Move['specialAction']): string {
+  switch (action) {
+    case 'phantom_step':
+      return ' [Phantom Step]';
+    case 'siege_breaker':
+      return ' [Siege Breaker]';
+    case 'bloodbound_retreat':
+      return ' [Bloodbound Retreat]';
+    case 'wounded_step':
+      return ' [Wounded Step]';
+    case 'castling_kingside':
+      return ' [O-O]';
+    case 'castling_queenside':
+      return ' [O-O-O]';
+    default:
+      return '';
+  }
+}
+
+const BANTER_STYLES: Record<BanterMessage['tone'], string> = {
+  roast: 'border-rose-600/70 bg-rose-950/75 text-rose-100',
+  threat: 'border-amber-600/70 bg-amber-950/75 text-amber-100',
+  impressed: 'border-sky-600/70 bg-sky-950/75 text-sky-100',
+  neutral: 'border-stone-700 bg-stone-900/90 text-stone-200',
+};
+
+export function App() {
+  const [runState, setRunState] = useState<RunState>(() => {
+    return loadRunState() ?? createSetupRunState('full_16v16');
+  });
+  const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
+  const [blackControl, setBlackControl] = useState<BlackControlMode>('smart_ai');
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const [banter, setBanter] = useState<BanterMessage | null>(null);
+  const [prevAiScore, setPrevAiScore] = useState<number | null>(null);
+  const [lastPlayerMove, setLastPlayerMove] = useState<Move | undefined>(
+    undefined
+  );
+  const [lastAiInfo, setLastAiInfo] = useState<{
+    elapsedMs: number;
+    depth: number;
+  } | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{
+    from: Square;
+    to: Square;
+    options: Move[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (runState.phase === 'run_setup') {
+      clearRunState();
+    } else {
+      saveRunState(runState);
+    }
+
+    if (
+      (runState.phase === 'run_victory' || runState.phase === 'run_failed') &&
+      runState.playtestLog
+    ) {
+      archivePlaytestLog(runState.playtestLog);
+      void uploadPlaytestLogToSheet(runState.playtestLog);
+    }
+  }, [runState]);
+
+  const gameState = runState.currentGameState;
+
+  useEffect(() => {
+    if (
+      blackControl === 'manual' ||
+      runState.phase !== 'in_battle' ||
+      !gameState ||
+      gameState.sideToMove !== 'black' ||
+      (gameState.status !== 'playing' && gameState.status !== 'check')
+    ) {
+      setIsAiThinking(false);
+      return;
+    }
+
+    setIsAiThinking(true);
+    const battleTheme = getBattleDefinition(
+      runState.battleNumber,
+      runState.boardMode
+    ).theme;
+
+    const timer = window.setTimeout(() => {
+      if (blackControl === 'smart_ai') {
+        const result = chooseBestAIAction(gameState, {
+          maxDepth: 3,
+          maxTimeMs: 2400,
+        });
+        if (result) {
+          setLastAiInfo({
+            elapsedMs: result.elapsedMs,
+            depth: result.depthReached,
+          });
+          const aiMove =
+            result.action.type === 'move' ? result.action.move : undefined;
+          const nextRun =
+            result.action.type === 'skip'
+              ? skipBattleBonus(runState, result.elapsedMs)
+              : applyBattleMove(runState, result.action.move, result.elapsedMs);
+
+          const statusAfter =
+            nextRun.currentGameState?.status ?? gameState.status;
+          setBanter(
+            generateAIBanter({
+              theme: battleTheme,
+              playerMove: lastPlayerMove,
+              aiMove,
+              aiScore: result.score,
+              prevAiScore,
+              statusAfter,
+              turnNumber: gameState.turnNumber,
+            })
+          );
+          setPrevAiScore(result.score);
+          setRunState(nextRun);
+          setSelectedSquare(null);
+        }
+      } else {
+        const startMs = Date.now();
+        const action = pickRandomLegalAction(gameState);
+        const elapsedMs = Date.now() - startMs;
+        if (action) {
+          setRunState((prev) =>
+            action.type === 'skip'
+              ? skipBattleBonus(prev, elapsedMs)
+              : applyBattleMove(prev, action.move, elapsedMs)
+          );
+          setSelectedSquare(null);
+        }
+      }
+      setIsAiThinking(false);
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [blackControl, runState, gameState, lastPlayerMove, prevAiScore]);
+
+  const activeSelectedSquare =
+    gameState?.turnPhase === 'bonus_action'
+      ? gameState.pendingBonusAction?.square ?? null
+      : selectedSquare;
+
+  const legalMovesForSelected = useMemo(() => {
+    if (!gameState || !activeSelectedSquare) return [];
+    return getLegalMovesForSquare(gameState, activeSelectedSquare);
+  }, [gameState, activeSelectedSquare]);
+
+  const inspectedPiece = useMemo(() => {
+    if (!gameState) return null;
+    const sq = activeSelectedSquare ?? inspectedSquare;
+    return sq ? getPieceAt(gameState.board, sq) : null;
+  }, [gameState, activeSelectedSquare, inspectedSquare]);
+
+  const alivePlayerIds = useMemo(() => {
+    if (!gameState) return new Set<string>();
+    return new Set(getAllPieces(gameState.board, 'white').map((p) => p.id));
+  }, [gameState]);
+
+  const modifiedArmyPieces = useMemo(() => {
+    return runState.army.filter((p) => p.variant || p.mutation || p.scar);
+  }, [runState.army]);
+
+  const materialSummary = useMemo(() => {
+    if (!gameState) {
+      return {
+        whiteCapturedBlack: [],
+        blackCapturedWhite: [],
+        whiteAdvantage: 0,
+        blackAdvantage: 0,
+      };
+    }
+    return computeMaterialSummary(gameState.board, gameState.moveHistory);
+  }, [gameState]);
+
+  function resetBattleUiState() {
+    setSelectedSquare(null);
+    setInspectedSquare(null);
+    setPendingPromotion(null);
+    setConfirmResign(false);
+    setBanter(null);
+    setPrevAiScore(null);
+    setLastPlayerMove(undefined);
+    setLastAiInfo(null);
+  }
+
+  function handleStartNormalRun(boardMode: BoardMode) {
+    setRunState(createNewRunState({ boardMode }));
+    resetBattleUiState();
+  }
+
+  function handleStartDebugRun(
+    variant: ActiveVariantId,
+    boardMode: BoardMode
+  ) {
+    setRunState(createNewRunState({ debugVariant: variant, boardMode }));
+    resetBattleUiState();
+  }
+
+  function handleAbandonToSetup() {
+    setRunState(createSetupRunState(runState.boardMode));
+    resetBattleUiState();
+  }
+
+  function handleConfirmResign() {
+    if (runState.phase !== 'in_battle') return;
+    const battleTheme = getBattleDefinition(
+      runState.battleNumber,
+      runState.boardMode
+    ).theme;
+    setBanter(generateResignBanter(battleTheme));
+    setRunState((prev) => resignBattle(prev));
+    setConfirmResign(false);
+    setSelectedSquare(null);
+  }
+
+  function handleSquareClick(square: Square) {
+    if (
+      runState.phase !== 'in_battle' ||
+      !gameState ||
+      pendingPromotion ||
+      isAiThinking
+    ) {
+      return;
+    }
+
+    const isGameOver =
+      gameState.status !== 'playing' && gameState.status !== 'check';
+    if (isGameOver) return;
+
+    if (gameState.turnPhase === 'bonus_action') {
+      const matchingBonus = legalMovesForSelected.filter(
+        (m) => m.to === square
+      );
+      if (matchingBonus.length > 0) {
+        const chosen = matchingBonus[0];
+        if (chosen.side === 'white') setLastPlayerMove(chosen);
+        const nextRun = applyBattleMove(runState, chosen);
+        if (
+          nextRun.currentGameState?.status === 'checkmate' &&
+          nextRun.currentGameState.winner === 'white'
+        ) {
+          const battleTheme = getBattleDefinition(
+            runState.battleNumber,
+            runState.boardMode
+          ).theme;
+          setBanter(generateDefeatedBanter(battleTheme));
+        }
+        setRunState(nextRun);
+        setSelectedSquare(null);
+        setInspectedSquare(chosen.to);
+      }
+      return;
+    }
+
+    if (selectedSquare) {
+      if (square === selectedSquare) {
+        setSelectedSquare(null);
+        return;
+      }
+
+      const matchingMoves = legalMovesForSelected.filter((m) => m.to === square);
+      if (matchingMoves.length > 0) {
+        if (matchingMoves.some((m) => m.promotion)) {
+          setPendingPromotion({
+            from: selectedSquare,
+            to: square,
+            options: matchingMoves,
+          });
+          return;
+        }
+
+        const chosen = matchingMoves[0];
+        if (chosen.side === 'white') setLastPlayerMove(chosen);
+        const nextRun = applyBattleMove(runState, chosen);
+        if (
+          nextRun.currentGameState?.status === 'checkmate' &&
+          nextRun.currentGameState.winner === 'white'
+        ) {
+          const battleTheme = getBattleDefinition(
+            runState.battleNumber,
+            runState.boardMode
+          ).theme;
+          setBanter(generateDefeatedBanter(battleTheme));
+        }
+        setRunState(nextRun);
+        const nextBonusSq =
+          nextRun.currentGameState?.turnPhase === 'bonus_action'
+            ? nextRun.currentGameState.pendingBonusAction?.square ?? null
+            : null;
+        setSelectedSquare(nextBonusSq);
+        setInspectedSquare(chosen.to);
+        return;
+      }
+    }
+
+    const clickedPiece = getPieceAt(gameState.board, square);
+    if (clickedPiece) {
+      setInspectedSquare(square);
+    }
+
+    if (clickedPiece && clickedPiece.side === gameState.sideToMove) {
+      if (blackControl !== 'manual' && clickedPiece.side === 'black') {
+        setSelectedSquare(null);
+        return;
+      }
+      setSelectedSquare(square);
+    } else {
+      setSelectedSquare(null);
+    }
+  }
+
+  function handleSkipBonus() {
+    if (
+      runState.phase !== 'in_battle' ||
+      gameState?.turnPhase !== 'bonus_action' ||
+      isAiThinking
+    ) {
+      return;
+    }
+    setRunState((prev) => skipBattleBonus(prev));
+    setSelectedSquare(null);
+  }
+
+  function handlePromotionSelect(pieceType: PromotionPieceType) {
+    if (!pendingPromotion) return;
+    const chosen = pendingPromotion.options.find(
+      (m) => m.promotion === pieceType
+    );
+    if (!chosen) return;
+
+    if (chosen.side === 'white') setLastPlayerMove(chosen);
+    const nextRun = applyBattleMove(runState, chosen);
+    if (
+      nextRun.currentGameState?.status === 'checkmate' &&
+      nextRun.currentGameState.winner === 'white'
+    ) {
+      const battleTheme = getBattleDefinition(
+        runState.battleNumber,
+        runState.boardMode
+      ).theme;
+      setBanter(generateDefeatedBanter(battleTheme));
+    }
+    setRunState(nextRun);
+    setPendingPromotion(null);
+    const nextBonusSq =
+      nextRun.currentGameState?.turnPhase === 'bonus_action'
+        ? nextRun.currentGameState.pendingBonusAction?.square ?? null
+        : null;
+    setSelectedSquare(nextBonusSq);
+    setInspectedSquare(chosen.to);
+  }
+
+  function handleSelectScarKnight(knightId: string) {
+    setRunState((prev) => selectScarKnight(prev, knightId));
+  }
+
+  function handleSelectReward(selection: RewardSelection) {
+    setRunState((prev) => chooseRewardAndAdvance(prev, selection));
+    resetBattleUiState();
+  }
+
+  function handleStartRematch() {
+    setRunState((prev) => startDrawRematch(prev));
+    resetBattleUiState();
+  }
+
+  if (runState.phase === 'run_setup') {
+    return (
+      <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
+        <RunSetupScreen
+          onStartNormalRun={handleStartNormalRun}
+          onStartDebugRun={handleStartDebugRun}
+        />
+      </main>
+    );
+  }
+
+  if (runState.phase === 'scar_selection') {
+    const capturedKnights = runState.army.filter((p) =>
+      runState.capturedKnightIds.includes(p.id)
+    );
+    return (
+      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+        <ScarSelectionScreen
+          knights={capturedKnights}
+          reason={runState.lastOutcomeReason}
+          onSelectKnight={handleSelectScarKnight}
+        />
+      </main>
+    );
+  }
+
+  if (runState.phase === 'reward_selection') {
+    const availableRewards = getAvailableRewards(runState.army);
+    const battleTheme = getBattleDefinition(
+      runState.battleNumber,
+      runState.boardMode
+    ).theme;
+    const rewardAvatar = BANTER_AVATARS[battleTheme];
+    return (
+      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+        <RewardSelectionScreen
+          battleNumber={runState.battleNumber}
+          scarNotice={runState.lastAppliedScarNotice}
+          rewards={availableRewards}
+          onSelectReward={handleSelectReward}
+          aiBanter={blackControl === 'smart_ai' ? banter : null}
+          aiName={rewardAvatar.name}
+          aiEmoji={rewardAvatar.emoji}
+          aiAccentClass={rewardAvatar.accentClass}
+        />
+      </main>
+    );
+  }
+
+  if (runState.phase === 'draw_rematch') {
+    return (
+      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+        <DrawRematchScreen
+          battleNumber={runState.battleNumber}
+          reason={runState.lastOutcomeReason}
+          onStartRematch={handleStartRematch}
+        />
+      </main>
+    );
+  }
+
+  if (runState.phase === 'run_victory' || runState.phase === 'run_failed') {
+    const battleTheme = getBattleDefinition(
+      runState.battleNumber,
+      runState.boardMode
+    ).theme;
+    const outcomeAvatar = BANTER_AVATARS[battleTheme];
+    return (
+      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+        <RunOutcomeScreen
+          victory={runState.phase === 'run_victory'}
+          reason={runState.lastOutcomeReason}
+          army={runState.army}
+          playtestLog={runState.playtestLog}
+          onStartNewRun={handleAbandonToSetup}
+          aiBanter={blackControl === 'smart_ai' ? banter : null}
+          aiName={outcomeAvatar.name}
+          aiEmoji={outcomeAvatar.emoji}
+          aiAccentClass={outcomeAvatar.accentClass}
+        />
+      </main>
+    );
+  }
+
+  if (!gameState) {
+    return null;
+  }
+
+  const battleDef = getBattleDefinition(
+    runState.battleNumber,
+    runState.boardMode
+  );
+  const isGameOver =
+    gameState.status !== 'playing' && gameState.status !== 'check';
+  const statusText = formatStatus(
+    gameState.status,
+    gameState.sideToMove,
+    gameState.winner,
+    gameState.turnPhase,
+    gameState.pendingBonusAction
+  );
+  const isBloodboundBonus =
+    gameState.pendingBonusAction?.kind === 'bloodbound_retreat';
+  const avatar = BANTER_AVATARS[battleDef.theme];
+  const activeBanter: BanterMessage = banter ?? {
+    tone: 'neutral',
+    text: 'Ayo mulai. Tunjukkan langkah pertamamu.',
+  };
+
+  return (
+    <main className="chess-bg-pattern min-h-screen px-3 py-2.5 text-stone-100 lg:h-screen lg:overflow-hidden">
+      <div className="mx-auto flex h-full max-w-6xl flex-col items-center gap-4 lg:flex-row lg:items-center lg:justify-center lg:gap-6">
+        <div className="flex flex-col items-center gap-1.5">
+          {/* AI Opponent Header (Kompak: Avatar + Nama + Banter + Bidak Tertangkap + Poin) */}
+          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-1.5 shadow">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-xl shadow-md ${
+                  blackControl === 'smart_ai'
+                    ? avatar.accentClass
+                    : 'border-stone-700 bg-stone-950 text-stone-100'
+                }`}
+                title={avatar.name}
+              >
+                {blackControl === 'smart_ai' ? avatar.emoji : '♚'}
+              </div>
+
+              <div className="flex min-w-0 flex-col">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-stone-200">
+                    {battleDef.title.split(': ')[1] ?? 'Opponent'} (Black)
+                  </span>
+                  {isAiThinking ? (
+                    <span className="animate-pulse rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                      Berpikir...
+                    </span>
+                  ) : !isGameOver && gameState.sideToMove === 'black' ? (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                      title="Giliran aktif"
+                    />
+                  ) : null}
+                </div>
+
+                {blackControl === 'smart_ai' && (
+                  <p
+                    className={`truncate text-xs italic ${
+                      BANTER_STYLES[activeBanter.tone]
+                        .split(' ')
+                        .filter((c) => c.startsWith('text-'))
+                        .join(' ') || 'text-stone-300'
+                    }`}
+                  >
+                    “{activeBanter.text}”
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex min-h-[20px] shrink-0 items-center gap-2">
+              {materialSummary.blackCapturedWhite.length > 0 && (
+                <div className="flex flex-wrap items-center gap-0.5 text-base leading-none">
+                  {materialSummary.blackCapturedWhite.map((type, idx) => (
+                    <span
+                      key={`black-cap-${idx}`}
+                      className="text-stone-200 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+                    >
+                      {PIECE_UNICODE.white[type]}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {materialSummary.blackAdvantage > 0 && (
+                <span className="rounded bg-emerald-600/25 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-500/40">
+                  +{materialSummary.blackAdvantage}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <ChessBoard
+            gameState={gameState}
+            selectedSquare={activeSelectedSquare}
+            legalMoves={legalMovesForSelected}
+            onSquareClick={handleSquareClick}
+          />
+
+          {/* Bottom Bar: Player (White) + Captured Black Pieces + Material Lead */}
+          <BoardPlayerBar
+            side="white"
+            label="You (White)"
+            isActiveTurn={!isGameOver && gameState.sideToMove === 'white'}
+            capturedPieces={materialSummary.whiteCapturedBlack}
+            materialLead={materialSummary.whiteAdvantage}
+          />
+        </div>
+
+        <aside className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-stone-800 bg-stone-900 p-3.5 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto">
+          {/* Header Battle di atas Battle Status */}
+          <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-bold tracking-tight text-stone-100">
+                {battleDef.title}
+              </h1>
+              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
+                {runState.boardMode === 'full_16v16' ? '16v16' : '8v8'}
+              </span>
+              {runState.rematchUsedForBattle && (
+                <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-950">
+                  Rematch
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleAbandonToSetup}
+              className="rounded border border-stone-700 bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
+            >
+              Main Menu
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs uppercase tracking-wider text-stone-400">
+                Battle Status (Turn {gameState.turnNumber})
+              </div>
+              <div
+                className={`text-sm font-semibold ${
+                  gameState.turnPhase === 'bonus_action'
+                    ? isBloodboundBonus
+                      ? 'text-rose-300'
+                      : 'text-violet-300'
+                    : gameState.status === 'check'
+                      ? 'text-rose-400'
+                      : isGameOver
+                        ? 'text-amber-300'
+                        : 'text-stone-100'
+                }`}
+              >
+                {statusText}
+              </div>
+            </div>
+
+            {!isGameOver && (
+              <div>
+                {!confirmResign ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResign(true)}
+                    className="rounded-lg border border-rose-700/70 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
+                  >
+                    Menyerah
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleConfirmResign}
+                      className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-500"
+                    >
+                      Ya, Menyerah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResign(false)}
+                      className="rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {gameState.turnPhase === 'bonus_action' &&
+            gameState.sideToMove === 'white' && (
+              <div
+                className={`rounded-lg border p-3 ${
+                  isBloodboundBonus
+                    ? 'border-rose-700/70 bg-rose-950/60'
+                    : 'border-violet-700/70 bg-violet-950/60'
+                }`}
+              >
+                <p className="text-xs text-stone-200">
+                  {isBloodboundBonus ? (
+                    <>
+                      <strong>Bloodbound Retreat:</strong> Pilih kotak mundur 1
+                      langkah atau lewati (kesempatan hangus di giliran ini).
+                    </>
+                  ) : (
+                    <>
+                      <strong>Phantom Step:</strong> Pilih kotak tujuan atau
+                      lewati (ability 1× per battle dianggap terpakai).
+                    </>
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSkipBonus}
+                  className={`mt-2 w-full rounded-md px-3 py-1.5 text-xs font-semibold text-white transition ${
+                    isBloodboundBonus
+                      ? 'bg-rose-600 hover:bg-rose-500'
+                      : 'bg-violet-600 hover:bg-violet-500'
+                  }`}
+                >
+                  Skip Bonus Move
+                </button>
+              </div>
+            )}
+
+          <div>
+            <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
+              Selected Piece Inspector
+            </div>
+            <SelectedPieceInfo piece={inspectedPiece} />
+          </div>
+
+          {/* Kontrol debug Black Opponent hanya tampil saat development */}
+          {import.meta.env.DEV && (
+            <div className="rounded-lg border border-stone-800 bg-stone-950/70 p-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-stone-300">
+                  Black Opponent (Dev)
+                </span>
+                <select
+                  aria-label="Black Opponent Mode"
+                  value={blackControl}
+                  onChange={(e) =>
+                    setBlackControl(e.target.value as BlackControlMode)
+                  }
+                  className="rounded border border-stone-700 bg-stone-800 px-2 py-1 text-xs text-stone-100"
+                >
+                  <option value="smart_ai">Smart AI (Phase 5)</option>
+                  <option value="random">Random Legal Move</option>
+                  <option value="manual">Manual 2-Player</option>
+                </select>
+              </div>
+              {lastAiInfo && blackControl === 'smart_ai' && (
+                <div className="mt-1 text-[11px] text-stone-400">
+                  AI terakhir: {lastAiInfo.elapsedMs} ms (depth{' '}
+                  {lastAiInfo.depth})
+                </div>
+              )}
+            </div>
+          )}
+
+          {modifiedArmyPieces.length > 0 && (
+            <div>
+              <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
+                Active Modifiers ({modifiedArmyPieces.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {modifiedArmyPieces.map((p) => {
+                  const alive = alivePlayerIds.has(p.id);
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${
+                        alive
+                          ? 'border-stone-700 bg-stone-950/80 text-stone-200'
+                          : 'border-stone-900 bg-stone-950/30 text-stone-500 line-through opacity-60'
+                      }`}
+                    >
+                      <span>{PIECE_UNICODE.white[p.type]}</span>
+                      <span className="font-mono text-[10px] text-stone-400">
+                        {p.startingPosition}
+                      </span>
+                      {p.variant && (
+                        <span className="rounded bg-violet-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                          {VARIANT_METADATA[p.variant].shortCode}
+                        </span>
+                      )}
+                      {p.mutation && (
+                        <span className="rounded bg-rose-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                          {MUTATION_METADATA[p.mutation].shortCode}
+                        </span>
+                      )}
+                      {p.scar && (
+                        <span className="rounded bg-amber-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                          {SCAR_METADATA[p.scar].shortCode}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
+              Move History ({gameState.moveHistory.length})
+            </div>
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-stone-800 bg-stone-950/70 p-2 text-xs">
+              {gameState.moveHistory.length === 0 ? (
+                <p className="py-3 text-center text-stone-500">
+                  Klik piece White untuk memulai battle.
+                </p>
+              ) : (
+                <ol className="space-y-1">
+                  {gameState.moveHistory.map((entry, idx) => (
+                    <li
+                      key={`${idx}-${entry.move.from}-${entry.move.to}`}
+                      className="flex items-center justify-between rounded px-2 py-1 text-stone-300 odd:bg-stone-900/50"
+                    >
+                      <span>
+                        <span className="mr-2 text-stone-500">
+                          {idx + 1}.
+                        </span>
+                        <span className="font-medium capitalize">
+                          {entry.move.side}
+                        </span>{' '}
+                        {entry.move.pieceType} {entry.move.from}→{entry.move.to}
+                        {entry.move.capturedPieceType
+                          ? ` (×${entry.move.capturedPieceType})`
+                          : ''}
+                        {entry.move.promotion
+                          ? ` =${entry.move.promotion[0].toUpperCase()}`
+                          : ''}
+                        {formatSpecialTag(entry.move.specialAction)}
+                      </span>
+                      {entry.isCheck && (
+                        <span className="font-semibold text-rose-400">+</span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {pendingPromotion && (
+        <PromotionModal
+          side={gameState.sideToMove}
+          onSelect={handlePromotionSelect}
+          onCancel={() => setPendingPromotion(null)}
+        />
+      )}
+    </main>
+  );
+}
+
+export default App;
