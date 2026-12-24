@@ -8,6 +8,10 @@ import {
   generateResignBanter,
 } from './ai';
 import {
+  AchievementToast,
+  type AchievementToastItem,
+} from './components/AchievementToast';
+import {
   type BloodAltarChoice,
   BloodAltarView,
 } from './components/BloodAltarView';
@@ -100,6 +104,29 @@ import {
 
 type BlackControlMode = 'smart_ai' | 'random' | 'manual';
 
+function extractAchievementIds(meta: MetaProgression): string[] {
+  const raw = (meta as unknown as { unlockedAchievements?: unknown })
+    .unlockedAchievements;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) => {
+      if (typeof entry === 'string') return entry;
+      if (entry && typeof entry === 'object' && 'id' in entry) {
+        return String((entry as { id: unknown }).id);
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+function formatAchievementTitle(id: string): string {
+  return id
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
 function formatStatus(
   status: GameStatus,
   sideToMove: 'white' | 'black',
@@ -174,6 +201,13 @@ export function App() {
   const [meta, setMeta] = useState<MetaProgression>(() =>
     loadMetaProgression()
   );
+  const [achievementToasts, setAchievementToasts] = useState<
+    AchievementToastItem[]
+  >([]);
+  const seenAchievementIdsRef = useRef<Set<string>>(
+    new Set(extractAchievementIds(loadMetaProgression()))
+  );
+
   const [tombstone, setTombstone] = useState<TombstoneData | null>(() =>
     loadTombstone()
   );
@@ -212,6 +246,40 @@ export function App() {
     options: Move[];
   } | null>(null);
 
+  function commitMeta(updater: (prev: MetaProgression) => MetaProgression) {
+    setMeta((prev) => {
+      const next = updater(prev);
+      const nextIds = extractAchievementIds(next);
+      const newlyUnlocked = nextIds.filter(
+        (id) => !seenAchievementIdsRef.current.has(id)
+      );
+
+      if (newlyUnlocked.length > 0) {
+        for (const id of newlyUnlocked) {
+          seenAchievementIdsRef.current.add(id);
+        }
+        setAchievementToasts((queue) => [
+          ...queue,
+          ...newlyUnlocked.map((id) => ({
+            id,
+            title: formatAchievementTitle(id),
+            description: 'Tercatat di Meta Progression.',
+          })),
+        ]);
+      }
+
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (achievementToasts.length === 0) return;
+    const timer = window.setTimeout(() => {
+      setAchievementToasts((prev) => prev.slice(1));
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [achievementToasts]);
+
   useEffect(() => {
     if (runState.phase === 'run_setup') {
       clearRunState();
@@ -220,14 +288,14 @@ export function App() {
     }
 
     if (runState.phase === 'draw_rematch') {
-      setMeta((prev) => {
-        const { meta: next } = unlockAchievements(prev, {
-          outcome: 'draw',
-          battleNumber: runState.battleNumber,
-          coins: rogueRun.coins,
-        });
-        return next;
-      });
+      commitMeta(
+        (prev) =>
+          unlockAchievements(prev, {
+            outcome: 'draw',
+            battleNumber: runState.battleNumber,
+            coins: rogueRun.coins,
+          }).meta
+      );
     }
 
     if (
@@ -260,7 +328,7 @@ export function App() {
           (h) => h.move.specialAction === 'martyr_explosion'
         ) ?? false;
 
-      setMeta((prev) =>
+      commitMeta((prev) =>
         recordRunEnd(
           prev,
           runState.phase === 'run_victory' ? 'victory' : 'defeat',
@@ -281,14 +349,14 @@ export function App() {
   // Trigger achievement High Roller saat koin >= 50
   useEffect(() => {
     if (rogueRun.coins >= 50) {
-      setMeta((prev) => {
-        const { meta: next } = unlockAchievements(prev, {
-          outcome: 'battle_win',
-          battleNumber: 0,
-          coins: rogueRun.coins,
-        });
-        return next;
-      });
+      commitMeta(
+        (prev) =>
+          unlockAchievements(prev, {
+            outcome: 'battle_win',
+            battleNumber: 0,
+            coins: rogueRun.coins,
+          }).meta
+      );
     }
   }, [rogueRun.coins]);
 
@@ -487,7 +555,7 @@ export function App() {
   }
 
   function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
-    setMeta((prev) => purchaseMetaUpgrade(prev, upgradeId));
+    commitMeta((prev) => purchaseMetaUpgrade(prev, upgradeId));
   }
 
   function checkAndClaimTombstone(destination: Square, side: 'white' | 'black') {
@@ -531,14 +599,14 @@ export function App() {
     });
 
     if (didCleanse) {
-      setMeta((prev) => {
-        const { meta: next } = unlockAchievements(prev, {
-          outcome: 'battle_win',
-          battleNumber: 0,
-          cleansedScar: true,
-        });
-        return next;
-      });
+      commitMeta(
+        (prev) =>
+          unlockAchievements(prev, {
+            outcome: 'battle_win',
+            battleNumber: 0,
+            cleansedScar: true,
+          }).meta
+      );
     }
   }
 
@@ -764,14 +832,14 @@ export function App() {
       tone: 'impressed',
       text: 'Hei... curang! Kenapa waktuku dibekukan?!',
     });
-    setMeta((prev) => {
-      const { meta: next } = unlockAchievements(prev, {
-        outcome: 'battle_win',
-        battleNumber: 0,
-        usedTimeFreeze: true,
-      });
-      return next;
-    });
+    commitMeta(
+      (prev) =>
+        unlockAchievements(prev, {
+          outcome: 'battle_win',
+          battleNumber: 0,
+          usedTimeFreeze: true,
+        }).meta
+    );
   }
 
   function handleLeaveShop() {
@@ -993,7 +1061,7 @@ export function App() {
         (h) => h.move.specialAction === 'martyr_explosion'
       ) ?? false;
 
-    setMeta((prev) =>
+    commitMeta((prev) =>
       recordBattleWin(prev, runState.battleNumber, {
         hasAnyScar,
         hasAnyVariant,
@@ -1014,96 +1082,118 @@ export function App() {
     resetBattleUiState();
   }
 
+  const toastOverlay = (
+    <AchievementToast
+      toast={achievementToasts[0] ?? null}
+      onDismiss={() => setAchievementToasts((prev) => prev.slice(1))}
+    />
+  );
+
   if (runState.phase === 'run_setup') {
     return (
-      <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
-        <MetaStatsPanel
-          meta={meta}
-          onPurchaseUpgrade={handlePurchaseMetaUpgrade}
-        />
-        <RunSetupScreen
-          onStartNormalRun={handleStartNormalRun}
-          onStartDebugRun={handleStartDebugRun}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
+          <MetaStatsPanel
+            meta={meta}
+            onPurchaseUpgrade={handlePurchaseMetaUpgrade}
+          />
+          <RunSetupScreen
+            onStartNormalRun={handleStartNormalRun}
+            onStartDebugRun={handleStartDebugRun}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (showRunMap) {
     return (
-      <main className="chess-bg-pattern flex min-h-screen flex-col items-center justify-center gap-4 px-4 py-10 text-stone-100">
-        <RunMap
-          run={rogueRun}
-          onSelectBranch={handleSelectNode2Branch}
-          onEnterNode={handleEnterCurrentNode}
-        />
+      <>
+        <main className="chess-bg-pattern flex min-h-screen flex-col items-center justify-center gap-4 px-4 py-10 text-stone-100">
+          <RunMap
+            run={rogueRun}
+            onSelectBranch={handleSelectNode2Branch}
+            onEnterNode={handleEnterCurrentNode}
+          />
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setShowRunMap(false);
-              setShowBloodAltar(true);
-            }}
-            className="rounded-lg border border-rose-700/70 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
-          >
-            🩸 Kunjungi Blood Altar
-          </button>
-        </div>
-
-        {import.meta.env.DEV && (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-zinc-950/80 px-3 py-2 text-xs">
-            <span className="font-mono text-amber-300">[DEV]</span>
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                const nodeMeta = getCurrentNodeMeta(rogueRun);
-                setRogueRun((prev) =>
-                  advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
-                );
+                setShowRunMap(false);
+                setShowBloodAltar(true);
               }}
-              className="rounded bg-amber-500/20 px-2 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+              className="rounded-lg border border-rose-700/70 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
             >
-              Simulate Win Node (+Coins & Next)
+              🩸 Kunjungi Blood Altar
             </button>
           </div>
-        )}
-      </main>
+
+          {import.meta.env.DEV && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-zinc-950/80 px-3 py-2 text-xs">
+              <span className="font-mono text-amber-300">[DEV]</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const nodeMeta = getCurrentNodeMeta(rogueRun);
+                  setRogueRun((prev) =>
+                    advanceToNextNode(addCoins(prev, nodeMeta.coinReward))
+                  );
+                }}
+                className="rounded bg-amber-500/20 px-2 py-1 font-semibold text-amber-200 hover:bg-amber-500/30"
+              >
+                Simulate Win Node (+Coins & Next)
+              </button>
+            </div>
+          )}
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (showMysteryEvent) {
     return (
-      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
-        <MysteryEventView
-          seed={rogueRun.seed}
-          onSelectChoice={handleSelectMysteryChoice}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+          <MysteryEventView
+            seed={rogueRun.seed}
+            onSelectChoice={handleSelectMysteryChoice}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (showBloodAltar) {
     return (
-      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
-        <BloodAltarView
-          coins={rogueRun.coins}
-          onSelectChoice={handleSelectBloodAltarChoice}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+          <BloodAltarView
+            coins={rogueRun.coins}
+            onSelectChoice={handleSelectBloodAltarChoice}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (showShop) {
     return (
-      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
-        <ShopView
-          coins={rogueRun.coins}
-          purchasedIds={purchasedShopIds}
-          onBuy={handleBuyShopItem}
-          onLeave={handleLeaveShop}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+          <ShopView
+            coins={rogueRun.coins}
+            purchasedIds={purchasedShopIds}
+            onBuy={handleBuyShopItem}
+            onLeave={handleLeaveShop}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
@@ -1112,13 +1202,16 @@ export function App() {
       runState.capturedKnightIds.includes(p.id)
     );
     return (
-      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
-        <ScarSelectionScreen
-          knights={capturedKnights}
-          reason={runState.lastOutcomeReason}
-          onSelectKnight={handleSelectScarKnight}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+          <ScarSelectionScreen
+            knights={capturedKnights}
+            reason={runState.lastOutcomeReason}
+            onSelectKnight={handleSelectScarKnight}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
@@ -1130,30 +1223,36 @@ export function App() {
     ).theme;
     const rewardAvatar = BANTER_AVATARS[battleTheme];
     return (
-      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
-        <RewardSelectionScreen
-          battleNumber={runState.battleNumber}
-          scarNotice={runState.lastAppliedScarNotice}
-          rewards={availableRewards}
-          onSelectReward={handleSelectReward}
-          aiBanter={blackControl === 'smart_ai' ? banter : null}
-          aiName={rewardAvatar.name}
-          aiEmoji={rewardAvatar.emoji}
-          aiAccentClass={rewardAvatar.accentClass}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+          <RewardSelectionScreen
+            battleNumber={runState.battleNumber}
+            scarNotice={runState.lastAppliedScarNotice}
+            rewards={availableRewards}
+            onSelectReward={handleSelectReward}
+            aiBanter={blackControl === 'smart_ai' ? banter : null}
+            aiName={rewardAvatar.name}
+            aiEmoji={rewardAvatar.emoji}
+            aiAccentClass={rewardAvatar.accentClass}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (runState.phase === 'draw_rematch') {
     return (
-      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
-        <DrawRematchScreen
-          battleNumber={runState.battleNumber}
-          reason={runState.lastOutcomeReason}
-          onStartRematch={handleStartRematch}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+          <DrawRematchScreen
+            battleNumber={runState.battleNumber}
+            reason={runState.lastOutcomeReason}
+            onStartRematch={handleStartRematch}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
@@ -1164,24 +1263,27 @@ export function App() {
     ).theme;
     const outcomeAvatar = BANTER_AVATARS[battleTheme];
     return (
-      <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
-        <RunOutcomeScreen
-          victory={runState.phase === 'run_victory'}
-          reason={runState.lastOutcomeReason}
-          army={runState.army}
-          playtestLog={runState.playtestLog}
-          onStartNewRun={handleAbandonToSetup}
-          aiBanter={blackControl === 'smart_ai' ? banter : null}
-          aiName={outcomeAvatar.name}
-          aiEmoji={outcomeAvatar.emoji}
-          aiAccentClass={outcomeAvatar.accentClass}
-        />
-      </main>
+      <>
+        <main className="chess-bg-pattern min-h-screen px-4 py-10 text-stone-100">
+          <RunOutcomeScreen
+            victory={runState.phase === 'run_victory'}
+            reason={runState.lastOutcomeReason}
+            army={runState.army}
+            playtestLog={runState.playtestLog}
+            onStartNewRun={handleAbandonToSetup}
+            aiBanter={blackControl === 'smart_ai' ? banter : null}
+            aiName={outcomeAvatar.name}
+            aiEmoji={outcomeAvatar.emoji}
+            aiAccentClass={outcomeAvatar.accentClass}
+          />
+        </main>
+        {toastOverlay}
+      </>
     );
   }
 
   if (!gameState) {
-    return null;
+    return toastOverlay;
   }
 
   const battleDef = getBattleDefinition(
@@ -1207,420 +1309,426 @@ export function App() {
   };
 
   return (
-    <main className="chess-bg-pattern min-h-screen px-3 py-2.5 text-stone-100 lg:h-screen lg:overflow-hidden">
-      <div className="mx-auto flex h-full max-w-6xl flex-col items-center gap-4 lg:flex-row lg:items-center lg:justify-center lg:gap-6">
-        <div className="flex flex-col items-center gap-1.5">
-          {/* AI Opponent Header */}
-          <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-1.5 shadow">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-xl shadow-md ${
-                  blackControl === 'smart_ai'
-                    ? avatar.accentClass
-                    : 'border-stone-700 bg-stone-950 text-stone-100'
-                }`}
-                title={avatar.name}
-              >
-                {blackControl === 'smart_ai' ? avatar.emoji : '♚'}
-              </div>
-
-              <div className="flex min-w-0 flex-col">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-stone-200">
-                    {battleDef.title.split(': ')[1] ?? 'Opponent'} (Black)
-                  </span>
-                  {isAiThinking ? (
-                    <span className="animate-pulse rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                      Berpikir...
-                    </span>
-                  ) : !isGameOver && gameState.sideToMove === 'black' ? (
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
-                      title="Giliran aktif"
-                    />
-                  ) : null}
+    <>
+      <main className="chess-bg-pattern min-h-screen px-3 py-2.5 text-stone-100 lg:h-screen lg:overflow-hidden">
+        <div className="mx-auto flex h-full max-w-6xl flex-col items-center gap-4 lg:flex-row lg:items-center lg:justify-center lg:gap-6">
+          <div className="flex flex-col items-center gap-1.5">
+            {/* AI Opponent Header */}
+            <div className="flex w-full items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/90 px-3 py-1.5 shadow">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-2 text-xl shadow-md ${
+                    blackControl === 'smart_ai'
+                      ? avatar.accentClass
+                      : 'border-stone-700 bg-stone-950 text-stone-100'
+                  }`}
+                  title={avatar.name}
+                >
+                  {blackControl === 'smart_ai' ? avatar.emoji : '♚'}
                 </div>
 
-                {blackControl === 'smart_ai' && (
-                  <p
-                    className={`truncate text-xs italic ${
-                      BANTER_STYLES[activeBanter.tone]
-                        .split(' ')
-                        .filter((c) => c.startsWith('text-'))
-                        .join(' ') || 'text-stone-300'
-                    }`}
-                  >
-                    “{activeBanter.text}”
-                  </p>
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-stone-200">
+                      {battleDef.title.split(': ')[1] ?? 'Opponent'} (Black)
+                    </span>
+                    {isAiThinking ? (
+                      <span className="animate-pulse rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        Berpikir...
+                      </span>
+                    ) : !isGameOver && gameState.sideToMove === 'black' ? (
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-emerald-400"
+                        title="Giliran aktif"
+                      />
+                    ) : null}
+                  </div>
+
+                  {blackControl === 'smart_ai' && (
+                    <p
+                      className={`truncate text-xs italic ${
+                        BANTER_STYLES[activeBanter.tone]
+                          .split(' ')
+                          .filter((c) => c.startsWith('text-'))
+                          .join(' ') || 'text-stone-300'
+                      }`}
+                    >
+                      “{activeBanter.text}”
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex min-h-[20px] shrink-0 items-center gap-2">
+                {materialSummary.blackCapturedWhite.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-0.5 text-base leading-none">
+                    {materialSummary.blackCapturedWhite.map((type, idx) => (
+                      <span
+                        key={`black-cap-${idx}`}
+                        className="text-stone-200 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+                      >
+                        {PIECE_UNICODE.white[type]}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {materialSummary.blackAdvantage > 0 && (
+                  <span className="rounded bg-emerald-600/25 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-500/40">
+                    +{materialSummary.blackAdvantage}
+                  </span>
                 )}
               </div>
             </div>
 
-            <div className="flex min-h-[20px] shrink-0 items-center gap-2">
-              {materialSummary.blackCapturedWhite.length > 0 && (
-                <div className="flex flex-wrap items-center gap-0.5 text-base leading-none">
-                  {materialSummary.blackCapturedWhite.map((type, idx) => (
-                    <span
-                      key={`black-cap-${idx}`}
-                      className="text-stone-200 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+            <ChessBoard
+              gameState={gameState}
+              selectedSquare={activeSelectedSquare}
+              legalMoves={legalMovesForSelected}
+              onSquareClick={handleSquareClick}
+              tombstoneSquare={tombstone?.square ?? null}
+            />
+
+            <BoardPlayerBar
+              side="white"
+              label="You (White)"
+              isActiveTurn={!isGameOver && gameState.sideToMove === 'white'}
+              capturedPieces={materialSummary.whiteCapturedBlack}
+              materialLead={materialSummary.whiteAdvantage}
+            />
+          </div>
+
+          <aside className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-stone-800 bg-stone-900 p-3.5 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-sm font-bold tracking-tight text-stone-100">
+                  {battleDef.title}
+                </h1>
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  Node {rogueRun.currentNode}/5 · {currentNodeMeta.label}
+                </span>
+                {activeBossMechanic && (
+                  <span
+                    title={activeBossMechanic.summary}
+                    className="rounded bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 ring-1 ring-rose-600/60"
+                  >
+                    Boss: {activeBossMechanic.name}
+                    {lastBossPulseTurn !== null
+                      ? ` · T${lastBossPulseTurn}`
+                      : ''}
+                  </span>
+                )}
+                <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
+                  {runState.boardMode === 'full_16v16' ? '16v16' : '8v8'}
+                </span>
+                <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                  {rogueRun.coins}c
+                </span>
+                {forbiddenRelics > 0 && (
+                  <span className="rounded bg-purple-900/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-200">
+                    Relic ×{forbiddenRelics}
+                  </span>
+                )}
+                {runState.rematchUsedForBattle && (
+                  <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-950">
+                    Rematch
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleAbandonToSetup}
+                className="rounded border border-stone-700 bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
+              >
+                Main Menu
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs uppercase tracking-wider text-stone-400">
+                  Battle Status (Turn {gameState.turnNumber})
+                </div>
+                <div
+                  className={`text-sm font-semibold ${
+                    gameState.turnPhase === 'bonus_action'
+                      ? isBloodboundBonus
+                        ? 'text-rose-300'
+                        : 'text-violet-300'
+                      : gameState.status === 'check'
+                        ? 'text-rose-400'
+                        : isGameOver
+                          ? 'text-amber-300'
+                          : 'text-stone-100'
+                  }`}
+                >
+                  {statusText}
+                </div>
+              </div>
+
+              {!isGameOver && (
+                <div>
+                  {!confirmResign ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResign(true)}
+                      className="rounded-lg border border-rose-700/70 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
                     >
-                      {PIECE_UNICODE.white[type]}
-                    </span>
-                  ))}
+                      Menyerah
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleConfirmResign}
+                        className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-500"
+                      >
+                        Ya, Menyerah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResign(false)}
+                        className="rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-              {materialSummary.blackAdvantage > 0 && (
-                <span className="rounded bg-emerald-600/25 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-500/40">
-                  +{materialSummary.blackAdvantage}
-                </span>
-              )}
             </div>
-          </div>
 
-          <ChessBoard
-            gameState={gameState}
-            selectedSquare={activeSelectedSquare}
-            legalMoves={legalMovesForSelected}
-            onSquareClick={handleSquareClick}
-            tombstoneSquare={tombstone?.square ?? null}
-          />
+            {tombstone && (
+              <div className="rounded-lg border border-stone-600/70 bg-stone-950/80 px-3 py-2 text-xs text-stone-200">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-300">
+                    🪦 Tombstone Echo: {tombstone.square.toUpperCase()}
+                  </span>
+                  <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                    B{tombstone.battleNumber}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-stone-400">
+                  Langkahkan bidak White ke kotak{' '}
+                  <strong className="text-stone-200">{tombstone.square}</strong>{' '}
+                  untuk menyerap Mutation acak.
+                </p>
+              </div>
+            )}
 
-          <BoardPlayerBar
-            side="white"
-            label="You (White)"
-            isActiveTurn={!isGameOver && gameState.sideToMove === 'white'}
-            capturedPieces={materialSummary.whiteCapturedBlack}
-            materialLead={materialSummary.whiteAdvantage}
-          />
-        </div>
-
-        <aside className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-stone-800 bg-stone-900 p-3.5 lg:max-h-[calc(100vh-1.5rem)] lg:overflow-y-auto">
-          <div className="flex items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-sm font-bold tracking-tight text-stone-100">
-                {battleDef.title}
-              </h1>
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                Node {rogueRun.currentNode}/5 · {currentNodeMeta.label}
-              </span>
-              {activeBossMechanic && (
-                <span
-                  title={activeBossMechanic.summary}
-                  className="rounded bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 ring-1 ring-rose-600/60"
+            {(forbiddenRelics > 0 || timeFreezeActive) &&
+              !isGameOver &&
+              gameState.sideToMove === 'white' &&
+              gameState.turnPhase === 'main_action' && (
+                <button
+                  type="button"
+                  disabled={timeFreezeActive}
+                  onClick={handleActivateRelic}
+                  className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    timeFreezeActive
+                      ? 'cursor-not-allowed border-purple-500/50 bg-purple-950/60 text-purple-300'
+                      : 'border-purple-500 bg-purple-600/20 text-purple-200 hover:bg-purple-600/35'
+                  }`}
                 >
-                  Boss: {activeBossMechanic.name}
-                  {lastBossPulseTurn !== null ? ` · T${lastBossPulseTurn}` : ''}
-                </span>
+                  {timeFreezeActive
+                    ? '⏳ Time Freeze Aktif — Langkah berikutnya milikmu lagi!'
+                    : `⚡ Use Forbidden Relic: Skip AI Turn (×${forbiddenRelics})`}
+                </button>
               )}
-              <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
-                {runState.boardMode === 'full_16v16' ? '16v16' : '8v8'}
-              </span>
-              <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-                {rogueRun.coins}c
-              </span>
-              {forbiddenRelics > 0 && (
-                <span className="rounded bg-purple-900/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-200">
-                  Relic ×{forbiddenRelics}
-                </span>
-              )}
-              {runState.rematchUsedForBattle && (
-                <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-stone-950">
-                  Rematch
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={handleAbandonToSetup}
-              className="rounded border border-stone-700 bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
-            >
-              Main Menu
-            </button>
-          </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="text-xs uppercase tracking-wider text-stone-400">
-                Battle Status (Turn {gameState.turnNumber})
-              </div>
-              <div
-                className={`text-sm font-semibold ${
-                  gameState.turnPhase === 'bonus_action'
-                    ? isBloodboundBonus
-                      ? 'text-rose-300'
-                      : 'text-violet-300'
-                    : gameState.status === 'check'
-                      ? 'text-rose-400'
-                      : isGameOver
-                        ? 'text-amber-300'
-                        : 'text-stone-100'
-                }`}
-              >
-                {statusText}
-              </div>
-            </div>
+            {(swapFateCharges > 0 || swapFateMode) &&
+              !isGameOver &&
+              gameState.sideToMove === 'white' &&
+              gameState.turnPhase === 'main_action' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSwapFateMode((prev) => !prev);
+                    setSwapFirstSquare(null);
+                    setSelectedSquare(null);
+                  }}
+                  className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                    swapFateMode
+                      ? 'border-sky-400 bg-sky-900/60 text-sky-100'
+                      : 'border-sky-600/80 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60'
+                  }`}
+                >
+                  {swapFateMode
+                    ? swapFirstSquare
+                      ? `🔀 Pilih bidak White kedua untuk tukar dengan ${swapFirstSquare.toUpperCase()} (Klik lagi untuk batal)`
+                      : '🔀 Pilih bidak White pertama di papan (Klik lagi untuk batal)'
+                    : `🔀 Use Swap Fate: Tukar 2 Bidak (×${swapFateCharges})`}
+                </button>
+              )}
 
-            {!isGameOver && (
-              <div>
-                {!confirmResign ? (
+            {gameState.turnPhase === 'bonus_action' &&
+              gameState.sideToMove === 'white' && (
+                <div
+                  className={`rounded-lg border p-3 ${
+                    isBloodboundBonus
+                      ? 'border-rose-700/70 bg-rose-950/60'
+                      : 'border-violet-700/70 bg-violet-950/60'
+                  }`}
+                >
+                  <p className="text-xs text-stone-200">
+                    {isBloodboundBonus ? (
+                      <>
+                        <strong>Bloodbound Retreat:</strong> Pilih kotak mundur 1
+                        langkah atau lewati (kesempatan hangus di giliran ini).
+                      </>
+                    ) : (
+                      <>
+                        <strong>Phantom Step:</strong> Pilih kotak tujuan atau
+                        lewati (ability 1× per battle dianggap terpakai).
+                      </>
+                    )}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => setConfirmResign(true)}
-                    className="rounded-lg border border-rose-700/70 bg-rose-950/50 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
+                    onClick={handleSkipBonus}
+                    className={`mt-2 w-full rounded-md px-3 py-1.5 text-xs font-semibold text-white transition ${
+                      isBloodboundBonus
+                        ? 'bg-rose-600 hover:bg-rose-500'
+                        : 'bg-violet-600 hover:bg-violet-500'
+                    }`}
                   >
-                    Menyerah
+                    Skip Bonus Move
                   </button>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleConfirmResign}
-                      className="rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-500"
-                    >
-                      Ya, Menyerah
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmResign(false)}
-                      className="rounded-md border border-stone-700 bg-stone-800 px-2 py-1 text-[11px] text-stone-300 hover:bg-stone-700"
-                    >
-                      Batal
-                    </button>
+                </div>
+              )}
+
+            <div>
+              <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
+                Selected Piece Inspector
+              </div>
+              <SelectedPieceInfo piece={inspectedPiece} />
+            </div>
+
+            {import.meta.env.DEV && (
+              <div className="rounded-lg border border-stone-800 bg-stone-950/70 p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-stone-300">
+                    Black Opponent (Dev)
+                  </span>
+                  <select
+                    aria-label="Black Opponent Mode"
+                    value={blackControl}
+                    onChange={(e) =>
+                      setBlackControl(e.target.value as BlackControlMode)
+                    }
+                    className="rounded border border-stone-700 bg-stone-800 px-2 py-1 text-xs text-stone-100"
+                  >
+                    <option value="smart_ai">Smart AI (Phase 5)</option>
+                    <option value="random">Random Legal Move</option>
+                    <option value="manual">Manual 2-Player</option>
+                  </select>
+                </div>
+                {lastAiInfo && blackControl === 'smart_ai' && (
+                  <div className="mt-1 text-[11px] text-stone-400">
+                    AI terakhir: {lastAiInfo.elapsedMs} ms (depth{' '}
+                    {lastAiInfo.depth})
                   </div>
                 )}
               </div>
             )}
-          </div>
 
-          {tombstone && (
-            <div className="rounded-lg border border-stone-600/70 bg-stone-950/80 px-3 py-2 text-xs text-stone-200">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-amber-300">
-                  🪦 Tombstone Echo: {tombstone.square.toUpperCase()}
-                </span>
-                <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
-                  B{tombstone.battleNumber}
-                </span>
-              </div>
-              <p className="mt-1 text-[11px] text-stone-400">
-                Langkahkan bidak White ke kotak{' '}
-                <strong className="text-stone-200">{tombstone.square}</strong>{' '}
-                untuk menyerap Mutation acak.
-              </p>
-            </div>
-          )}
-
-          {(forbiddenRelics > 0 || timeFreezeActive) &&
-            !isGameOver &&
-            gameState.sideToMove === 'white' &&
-            gameState.turnPhase === 'main_action' && (
-              <button
-                type="button"
-                disabled={timeFreezeActive}
-                onClick={handleActivateRelic}
-                className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                  timeFreezeActive
-                    ? 'cursor-not-allowed border-purple-500/50 bg-purple-950/60 text-purple-300'
-                    : 'border-purple-500 bg-purple-600/20 text-purple-200 hover:bg-purple-600/35'
-                }`}
-              >
-                {timeFreezeActive
-                  ? '⏳ Time Freeze Aktif — Langkah berikutnya milikmu lagi!'
-                  : `⚡ Use Forbidden Relic: Skip AI Turn (×${forbiddenRelics})`}
-              </button>
-            )}
-
-          {(swapFateCharges > 0 || swapFateMode) &&
-            !isGameOver &&
-            gameState.sideToMove === 'white' &&
-            gameState.turnPhase === 'main_action' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSwapFateMode((prev) => !prev);
-                  setSwapFirstSquare(null);
-                  setSelectedSquare(null);
-                }}
-                className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
-                  swapFateMode
-                    ? 'border-sky-400 bg-sky-900/60 text-sky-100'
-                    : 'border-sky-600/80 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60'
-                }`}
-              >
-                {swapFateMode
-                  ? swapFirstSquare
-                    ? `🔀 Pilih bidak White kedua untuk tukar dengan ${swapFirstSquare.toUpperCase()} (Klik lagi untuk batal)`
-                    : '🔀 Pilih bidak White pertama di papan (Klik lagi untuk batal)'
-                  : `🔀 Use Swap Fate: Tukar 2 Bidak (×${swapFateCharges})`}
-              </button>
-            )}
-
-          {gameState.turnPhase === 'bonus_action' &&
-            gameState.sideToMove === 'white' && (
-              <div
-                className={`rounded-lg border p-3 ${
-                  isBloodboundBonus
-                    ? 'border-rose-700/70 bg-rose-950/60'
-                    : 'border-violet-700/70 bg-violet-950/60'
-                }`}
-              >
-                <p className="text-xs text-stone-200">
-                  {isBloodboundBonus ? (
-                    <>
-                      <strong>Bloodbound Retreat:</strong> Pilih kotak mundur 1
-                      langkah atau lewati (kesempatan hangus di giliran ini).
-                    </>
-                  ) : (
-                    <>
-                      <strong>Phantom Step:</strong> Pilih kotak tujuan atau
-                      lewati (ability 1× per battle dianggap terpakai).
-                    </>
-                  )}
-                </p>
-                <button
-                  type="button"
-                  onClick={handleSkipBonus}
-                  className={`mt-2 w-full rounded-md px-3 py-1.5 text-xs font-semibold text-white transition ${
-                    isBloodboundBonus
-                      ? 'bg-rose-600 hover:bg-rose-500'
-                      : 'bg-violet-600 hover:bg-violet-500'
-                  }`}
-                >
-                  Skip Bonus Move
-                </button>
-              </div>
-            )}
-
-          <div>
-            <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
-              Selected Piece Inspector
-            </div>
-            <SelectedPieceInfo piece={inspectedPiece} />
-          </div>
-
-          {import.meta.env.DEV && (
-            <div className="rounded-lg border border-stone-800 bg-stone-950/70 p-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-stone-300">
-                  Black Opponent (Dev)
-                </span>
-                <select
-                  aria-label="Black Opponent Mode"
-                  value={blackControl}
-                  onChange={(e) =>
-                    setBlackControl(e.target.value as BlackControlMode)
-                  }
-                  className="rounded border border-stone-700 bg-stone-800 px-2 py-1 text-xs text-stone-100"
-                >
-                  <option value="smart_ai">Smart AI (Phase 5)</option>
-                  <option value="random">Random Legal Move</option>
-                  <option value="manual">Manual 2-Player</option>
-                </select>
-              </div>
-              {lastAiInfo && blackControl === 'smart_ai' && (
-                <div className="mt-1 text-[11px] text-stone-400">
-                  AI terakhir: {lastAiInfo.elapsedMs} ms (depth{' '}
-                  {lastAiInfo.depth})
+            {modifiedArmyPieces.length > 0 && (
+              <div>
+                <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
+                  Active Modifiers ({modifiedArmyPieces.length})
                 </div>
-              )}
-            </div>
-          )}
+                <div className="flex flex-wrap gap-1.5">
+                  {modifiedArmyPieces.map((p) => {
+                    const alive = alivePlayerIds.has(p.id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${
+                          alive
+                            ? 'border-stone-700 bg-stone-950/80 text-stone-200'
+                            : 'border-stone-900 bg-stone-950/30 text-stone-500 line-through opacity-60'
+                        }`}
+                      >
+                        <span>{PIECE_UNICODE.white[p.type]}</span>
+                        <span className="font-mono text-[10px] text-stone-400">
+                          {p.startingPosition}
+                        </span>
+                        {p.variant && (
+                          <span className="rounded bg-violet-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                            {VARIANT_METADATA[p.variant].shortCode}
+                          </span>
+                        )}
+                        {p.mutation && (
+                          <span className="rounded bg-rose-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                            {MUTATION_METADATA[p.mutation].shortCode}
+                          </span>
+                        )}
+                        {p.scar && (
+                          <span className="rounded bg-amber-700 px-1 py-0.5 text-[9px] font-bold text-white">
+                            {SCAR_METADATA[p.scar].shortCode}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-          {modifiedArmyPieces.length > 0 && (
             <div>
               <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
-                Active Modifiers ({modifiedArmyPieces.length})
+                Move History ({gameState.moveHistory.length})
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {modifiedArmyPieces.map((p) => {
-                  const alive = alivePlayerIds.has(p.id);
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] ${
-                        alive
-                          ? 'border-stone-700 bg-stone-950/80 text-stone-200'
-                          : 'border-stone-900 bg-stone-950/30 text-stone-500 line-through opacity-60'
-                      }`}
-                    >
-                      <span>{PIECE_UNICODE.white[p.type]}</span>
-                      <span className="font-mono text-[10px] text-stone-400">
-                        {p.startingPosition}
-                      </span>
-                      {p.variant && (
-                        <span className="rounded bg-violet-700 px-1 py-0.5 text-[9px] font-bold text-white">
-                          {VARIANT_METADATA[p.variant].shortCode}
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-stone-800 bg-stone-950/70 p-2 text-xs">
+                {gameState.moveHistory.length === 0 ? (
+                  <p className="py-3 text-center text-stone-500">
+                    Klik piece White untuk memulai battle.
+                  </p>
+                ) : (
+                  <ol className="space-y-1">
+                    {gameState.moveHistory.map((entry, idx) => (
+                      <li
+                        key={`${idx}-${entry.move.from}-${entry.move.to}`}
+                        className="flex items-center justify-between rounded px-2 py-1 text-stone-300 odd:bg-stone-900/50"
+                      >
+                        <span>
+                          <span className="mr-2 text-stone-500">
+                            {idx + 1}.
+                          </span>
+                          <span className="font-medium capitalize">
+                            {entry.move.side}
+                          </span>{' '}
+                          {entry.move.pieceType} {entry.move.from}→
+                          {entry.move.to}
+                          {entry.move.capturedPieceType
+                            ? ` (×${entry.move.capturedPieceType})`
+                            : ''}
+                          {entry.move.promotion
+                            ? ` =${entry.move.promotion[0].toUpperCase()}`
+                            : ''}
+                          {formatSpecialTag(entry.move.specialAction)}
                         </span>
-                      )}
-                      {p.mutation && (
-                        <span className="rounded bg-rose-700 px-1 py-0.5 text-[9px] font-bold text-white">
-                          {MUTATION_METADATA[p.mutation].shortCode}
-                        </span>
-                      )}
-                      {p.scar && (
-                        <span className="rounded bg-amber-700 px-1 py-0.5 text-[9px] font-bold text-white">
-                          {SCAR_METADATA[p.scar].shortCode}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                        {entry.isCheck && (
+                          <span className="font-semibold text-rose-400">+</span>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
               </div>
             </div>
-          )}
+          </aside>
+        </div>
 
-          <div>
-            <div className="mb-1 text-xs uppercase tracking-wider text-stone-400">
-              Move History ({gameState.moveHistory.length})
-            </div>
-            <div className="max-h-56 overflow-y-auto rounded-lg border border-stone-800 bg-stone-950/70 p-2 text-xs">
-              {gameState.moveHistory.length === 0 ? (
-                <p className="py-3 text-center text-stone-500">
-                  Klik piece White untuk memulai battle.
-                </p>
-              ) : (
-                <ol className="space-y-1">
-                  {gameState.moveHistory.map((entry, idx) => (
-                    <li
-                      key={`${idx}-${entry.move.from}-${entry.move.to}`}
-                      className="flex items-center justify-between rounded px-2 py-1 text-stone-300 odd:bg-stone-900/50"
-                    >
-                      <span>
-                        <span className="mr-2 text-stone-500">
-                          {idx + 1}.
-                        </span>
-                        <span className="font-medium capitalize">
-                          {entry.move.side}
-                        </span>{' '}
-                        {entry.move.pieceType} {entry.move.from}→{entry.move.to}
-                        {entry.move.capturedPieceType
-                          ? ` (×${entry.move.capturedPieceType})`
-                          : ''}
-                        {entry.move.promotion
-                          ? ` =${entry.move.promotion[0].toUpperCase()}`
-                          : ''}
-                        {formatSpecialTag(entry.move.specialAction)}
-                      </span>
-                      {entry.isCheck && (
-                        <span className="font-semibold text-rose-400">+</span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          </div>
-        </aside>
-      </div>
-
-      {pendingPromotion && (
-        <PromotionModal
-          side={gameState.sideToMove}
-          onSelect={handlePromotionSelect}
-          onCancel={() => setPendingPromotion(null)}
-        />
-      )}
-    </main>
+        {pendingPromotion && (
+          <PromotionModal
+            side={gameState.sideToMove}
+            onSelect={handlePromotionSelect}
+            onCancel={() => setPendingPromotion(null)}
+          />
+        )}
+      </main>
+      {toastOverlay}
+    </>
   );
 }
 
