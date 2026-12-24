@@ -79,10 +79,12 @@ import {
 import {
   loadMetaProgression,
   type MetaProgression,
+  purchaseMetaUpgrade,
   recordBattleWin,
   recordRunEnd,
   unlockAchievements,
 } from './state/metaProgression';
+import type { MetaUpgradeId } from './state/metaUpgrades';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
 
 type BlackControlMode = 'smart_ai' | 'random' | 'manual';
@@ -418,6 +420,10 @@ export function App() {
     setTimeFreezeActive(false);
   }
 
+  function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
+    setMeta((prev) => purchaseMetaUpgrade(prev, upgradeId));
+  }
+
   function cleanseOneScar() {
     let didCleanse = false;
     setRunState((prev) => {
@@ -523,30 +529,50 @@ export function App() {
   }
 
   function handleStartNormalRun(boardMode: BoardMode) {
+    const hasBonusCoins = meta.unlockedUpgrades.includes('starting_coins_10');
+    const hasStartingRelic = meta.unlockedUpgrades.includes('starting_relic');
+    const hasStartingMutation =
+      meta.unlockedUpgrades.includes('starting_mutation');
+
+    const freshRogueRun = createInitialRunState();
     setRunState(createNewRunState({ boardMode }));
-    setRogueRun(createInitialRunState());
+    setRogueRun(hasBonusCoins ? addCoins(freshRogueRun, 10) : freshRogueRun);
     setPurchasedShopIds([]);
-    setForbiddenRelics(0);
+    setForbiddenRelics(hasStartingRelic ? 1 : 0);
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowRunMap(true);
     resetBattleUiState();
+
+    if (hasStartingMutation) {
+      applyRandomMutation();
+    }
   }
 
   function handleStartDebugRun(
     variant: ActiveVariantId,
     boardMode: BoardMode
   ) {
+    const hasBonusCoins = meta.unlockedUpgrades.includes('starting_coins_10');
+    const hasStartingRelic = meta.unlockedUpgrades.includes('starting_relic');
+    const hasStartingMutation =
+      meta.unlockedUpgrades.includes('starting_mutation');
+
+    const freshRogueRun = createInitialRunState();
     setRunState(createNewRunState({ debugVariant: variant, boardMode }));
-    setRogueRun(createInitialRunState());
+    setRogueRun(hasBonusCoins ? addCoins(freshRogueRun, 10) : freshRogueRun);
     setPurchasedShopIds([]);
-    setForbiddenRelics(0);
+    setForbiddenRelics(hasStartingRelic ? 1 : 0);
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowRunMap(true);
     resetBattleUiState();
+
+    if (hasStartingMutation) {
+      applyRandomMutation();
+    }
   }
 
   function handleAbandonToSetup() {
@@ -834,7 +860,10 @@ export function App() {
   if (runState.phase === 'run_setup') {
     return (
       <main className="chess-bg-pattern min-h-screen px-4 py-8 text-stone-100 sm:py-10">
-        <MetaStatsPanel meta={meta} />
+        <MetaStatsPanel
+          meta={meta}
+          onPurchaseUpgrade={handlePurchaseMetaUpgrade}
+        />
         <RunSetupScreen
           onStartNormalRun={handleStartNormalRun}
           onStartDebugRun={handleStartDebugRun}

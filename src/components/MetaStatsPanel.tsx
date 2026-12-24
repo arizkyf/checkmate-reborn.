@@ -4,9 +4,11 @@ import {
   type AchievementCategory,
 } from '../state/achievements';
 import type { MetaProgression } from '../state/metaProgression';
+import { META_UPGRADES, type MetaUpgradeId } from '../state/metaUpgrades';
 
 interface MetaStatsPanelProps {
   meta: MetaProgression;
+  onPurchaseUpgrade: (upgradeId: MetaUpgradeId) => void;
 }
 
 const CATEGORY_META: Record<
@@ -27,8 +29,13 @@ const CATEGORY_META: Record<
   },
 };
 
-export function MetaStatsPanel({ meta }: MetaStatsPanelProps) {
-  const [showAchievements, setShowAchievements] = useState(false);
+export function MetaStatsPanel({
+  meta,
+  onPurchaseUpgrade,
+}: MetaStatsPanelProps) {
+  const [activeTab, setActiveTab] = useState<'none' | 'achievements' | 'altar'>(
+    'none'
+  );
 
   const winRate =
     meta.totalRuns > 0
@@ -37,6 +44,11 @@ export function MetaStatsPanel({ meta }: MetaStatsPanelProps) {
 
   const unlockedSet = new Set(meta.unlockedAchievements);
   const unlockedCount = meta.unlockedAchievements.length;
+  const upgradeSet = new Set(meta.unlockedUpgrades);
+
+  function toggleTab(tab: 'achievements' | 'altar') {
+    setActiveTab((prev) => (prev === tab ? 'none' : tab));
+  }
 
   return (
     <section className="mx-auto mb-6 w-full max-w-2xl rounded-xl border border-stone-800 bg-stone-900/80 p-4 text-stone-100 shadow-lg">
@@ -44,17 +56,33 @@ export function MetaStatsPanel({ meta }: MetaStatsPanelProps) {
         <h2 className="text-xs font-bold uppercase tracking-widest text-amber-300">
           Statistik Run (Lokal)
         </h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-purple-950/70 px-2 py-0.5 font-mono text-[11px] font-bold text-purple-200 ring-1 ring-purple-700/50">
             Echo: {meta.echoes}
           </span>
           <button
             type="button"
-            onClick={() => setShowAchievements((prev) => !prev)}
-            className="rounded border border-stone-700 bg-stone-800 px-2 py-0.5 text-[11px] font-semibold text-stone-200 transition hover:bg-stone-700"
+            onClick={() => toggleTab('altar')}
+            className={`rounded border px-2 py-0.5 text-[11px] font-semibold transition ${
+              activeTab === 'altar'
+                ? 'border-purple-500 bg-purple-900/60 text-purple-100'
+                : 'border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700'
+            }`}
+          >
+            Altar ({meta.unlockedUpgrades.length}/{META_UPGRADES.length}){' '}
+            {activeTab === 'altar' ? '▲' : '▼'}
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleTab('achievements')}
+            className={`rounded border px-2 py-0.5 text-[11px] font-semibold transition ${
+              activeTab === 'achievements'
+                ? 'border-amber-500 bg-amber-900/50 text-amber-100'
+                : 'border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700'
+            }`}
           >
             Achievement ({unlockedCount}/{ACHIEVEMENTS.length}){' '}
-            {showAchievements ? '▲' : '▼'}
+            {activeTab === 'achievements' ? '▲' : '▼'}
           </button>
         </div>
       </div>
@@ -100,7 +128,57 @@ export function MetaStatsPanel({ meta }: MetaStatsPanelProps) {
         </div>
       </div>
 
-      {showAchievements && (
+      {activeTab === 'altar' && (
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-stone-800 pt-3 sm:grid-cols-3">
+          {META_UPGRADES.map((upg) => {
+            const owned = upgradeSet.has(upg.id);
+            const canAfford = meta.echoes >= upg.cost;
+            return (
+              <div
+                key={upg.id}
+                className={`flex flex-col justify-between rounded-lg border p-3 transition ${
+                  owned
+                    ? 'border-purple-500/60 bg-purple-950/30'
+                    : 'border-stone-800 bg-stone-950/60'
+                }`}
+              >
+                <div>
+                  <div className="text-xs font-bold text-stone-100">
+                    {owned ? '✨ ' : '🕯️ '}
+                    {upg.title}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-stone-400">
+                    {upg.description}
+                  </p>
+                </div>
+
+                <div className="mt-3">
+                  {owned ? (
+                    <div className="rounded bg-purple-900/50 py-1 text-center text-[10px] font-bold uppercase tracking-wider text-purple-200">
+                      Aktif Permanen
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => onPurchaseUpgrade(upg.id)}
+                      className={`w-full rounded px-2 py-1.5 font-mono text-[11px] font-bold transition ${
+                        canAfford
+                          ? 'bg-purple-600 text-white hover:bg-purple-500'
+                          : 'cursor-not-allowed bg-stone-800 text-stone-500'
+                      }`}
+                    >
+                      Beli ({upg.cost} Echo)
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {activeTab === 'achievements' && (
         <div className="mt-3 grid grid-cols-1 gap-2 border-t border-stone-800 pt-3 sm:grid-cols-2">
           {ACHIEVEMENTS.map((ach) => {
             const unlocked = unlockedSet.has(ach.id);

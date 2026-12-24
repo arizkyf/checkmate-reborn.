@@ -3,6 +3,7 @@ import {
   type AchievementDef,
   evaluateNewAchievements,
 } from './achievements';
+import { META_UPGRADES, type MetaUpgradeId } from './metaUpgrades';
 
 export interface BattleWins {
   battle1: number;
@@ -17,6 +18,7 @@ export interface MetaProgression {
   battleWins: BattleWins;
   echoes: number;
   unlockedAchievements: string[];
+  unlockedUpgrades: MetaUpgradeId[];
   lastUpdatedAt: string;
 }
 
@@ -34,6 +36,7 @@ export function createDefaultMetaProgression(): MetaProgression {
     },
     echoes: 0,
     unlockedAchievements: [],
+    unlockedUpgrades: [],
     lastUpdatedAt: new Date().toISOString(),
   };
 }
@@ -72,6 +75,11 @@ export function loadMetaProgression(): MetaProgression {
             (id): id is string => typeof id === 'string'
           )
         : [],
+      unlockedUpgrades: Array.isArray(parsed.unlockedUpgrades)
+        ? parsed.unlockedUpgrades.filter(
+            (id): id is MetaUpgradeId => typeof id === 'string'
+          )
+        : [],
       lastUpdatedAt:
         typeof parsed.lastUpdatedAt === 'string'
           ? parsed.lastUpdatedAt
@@ -89,6 +97,34 @@ export function saveMetaProgression(meta: MetaProgression): void {
   } catch {
     // Ignore storage quota / privacy mode errors
   }
+}
+
+/**
+ * Membeli upgrade permanen dengan Echo.
+ * Mengembalikan state baru jika berhasil, atau state lama jika Echo kurang / sudah dibeli.
+ */
+export function purchaseMetaUpgrade(
+  meta: MetaProgression,
+  upgradeId: MetaUpgradeId
+): MetaProgression {
+  if (meta.unlockedUpgrades.includes(upgradeId)) {
+    return meta;
+  }
+
+  const def = META_UPGRADES.find((u) => u.id === upgradeId);
+  if (!def || meta.echoes < def.cost) {
+    return meta;
+  }
+
+  const next: MetaProgression = {
+    ...meta,
+    echoes: meta.echoes - def.cost,
+    unlockedUpgrades: [...meta.unlockedUpgrades, upgradeId],
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  saveMetaProgression(next);
+  return next;
 }
 
 /**
@@ -127,7 +163,12 @@ export function unlockAchievements(
 export function recordBattleWin(
   meta: MetaProgression,
   battleNumber: number,
-  extra?: Partial<Omit<AchievementCheckContext, 'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'>>
+  extra?: Partial<
+    Omit<
+      AchievementCheckContext,
+      'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'
+    >
+  >
 ): MetaProgression {
   const nextWins = { ...meta.battleWins };
   if (battleNumber === 1) nextWins.battle1 += 1;
@@ -155,7 +196,12 @@ export function recordRunEnd(
   meta: MetaProgression,
   outcome: 'victory' | 'defeat',
   finalBattleNumber: number,
-  extra?: Partial<Omit<AchievementCheckContext, 'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'>>
+  extra?: Partial<
+    Omit<
+      AchievementCheckContext,
+      'totalRuns' | 'outcome' | 'battleNumber' | 'alreadyUnlocked'
+    >
+  >
 ): MetaProgression {
   const nextWins = { ...meta.battleWins };
   if (outcome === 'victory') {
