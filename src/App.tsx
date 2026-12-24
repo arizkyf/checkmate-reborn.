@@ -8,6 +8,10 @@ import {
   generateResignBanter,
 } from './ai';
 import {
+  type BloodAltarChoice,
+  BloodAltarView,
+} from './components/BloodAltarView';
+import {
   BoardPlayerBar,
   computeMaterialSummary,
 } from './components/BoardPlayerBar';
@@ -175,6 +179,7 @@ export function App() {
   const [showRunMap, setShowRunMap] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showMysteryEvent, setShowMysteryEvent] = useState(false);
+  const [showBloodAltar, setShowBloodAltar] = useState(false);
   const [purchasedShopIds, setPurchasedShopIds] = useState<string[]>([]);
   const [forbiddenRelics, setForbiddenRelics] = useState(0);
   const [timeFreezeActive, setTimeFreezeActive] = useState(false);
@@ -308,6 +313,7 @@ export function App() {
       showRunMap ||
       showShop ||
       showMysteryEvent ||
+      showBloodAltar ||
       blackControl === 'manual' ||
       runState.phase !== 'in_battle' ||
       !gameState ||
@@ -388,6 +394,7 @@ export function App() {
     showRunMap,
     showShop,
     showMysteryEvent,
+    showBloodAltar,
     blackControl,
     runState,
     gameState,
@@ -581,6 +588,7 @@ export function App() {
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
+    setShowBloodAltar(false);
     setShowRunMap(true);
     resetBattleUiState();
 
@@ -606,6 +614,7 @@ export function App() {
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
+    setShowBloodAltar(false);
     setShowRunMap(true);
     resetBattleUiState();
 
@@ -623,6 +632,7 @@ export function App() {
     setShowRunMap(false);
     setShowShop(false);
     setShowMysteryEvent(false);
+    setShowBloodAltar(false);
     resetBattleUiState();
   }
 
@@ -635,18 +645,21 @@ export function App() {
     if (nodeMeta.type === 'shop') {
       setShowRunMap(false);
       setShowMysteryEvent(false);
+      setShowBloodAltar(false);
       setShowShop(true);
       return;
     }
     if (nodeMeta.type === 'branch_mystery') {
       setShowRunMap(false);
       setShowShop(false);
+      setShowBloodAltar(false);
       setShowMysteryEvent(true);
       return;
     }
     setShowRunMap(false);
     setShowShop(false);
     setShowMysteryEvent(false);
+    setShowBloodAltar(false);
   }
 
   function handleSelectMysteryChoice(choice: MysteryChoice) {
@@ -661,6 +674,23 @@ export function App() {
     }
     setRogueRun((prev) => advanceToNextNode(addCoins(prev, choice.coinDelta)));
     setShowMysteryEvent(false);
+    setShowRunMap(true);
+  }
+
+  function handleSelectBloodAltarChoice(choice: BloodAltarChoice) {
+    if (choice.coinDelta < 0) {
+      setRogueRun((prev) => spendCoins(prev, Math.abs(choice.coinDelta)));
+    }
+    if (choice.grantsRelic) {
+      setForbiddenRelics((prev) => prev + 1);
+    }
+    if (choice.grantsMartyrScar) {
+      applyRandomMartyrScar();
+    }
+    if (choice.grantsMutation) {
+      applyRandomMutation();
+    }
+    setShowBloodAltar(false);
     setShowRunMap(true);
   }
 
@@ -923,6 +953,19 @@ export function App() {
           onEnterNode={handleEnterCurrentNode}
         />
 
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowRunMap(false);
+              setShowBloodAltar(true);
+            }}
+            className="rounded-lg border border-rose-700/70 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900/70"
+          >
+            🩸 Kunjungi Blood Altar
+          </button>
+        </div>
+
         {import.meta.env.DEV && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-zinc-950/80 px-3 py-2 text-xs">
             <span className="font-mono text-amber-300">[DEV]</span>
@@ -950,6 +993,17 @@ export function App() {
         <MysteryEventView
           seed={rogueRun.seed}
           onSelectChoice={handleSelectMysteryChoice}
+        />
+      </main>
+    );
+  }
+
+  if (showBloodAltar) {
+    return (
+      <main className="chess-bg-pattern flex min-h-screen items-center px-4 py-10 text-stone-100">
+        <BloodAltarView
+          coins={rogueRun.coins}
+          onSelectChoice={handleSelectBloodAltarChoice}
         />
       </main>
     );
@@ -1143,6 +1197,7 @@ export function App() {
             selectedSquare={activeSelectedSquare}
             legalMoves={legalMovesForSelected}
             onSquareClick={handleSquareClick}
+            tombstoneSquare={tombstone?.square ?? null}
           />
 
           <BoardPlayerBar
