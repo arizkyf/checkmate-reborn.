@@ -153,6 +153,7 @@ export function App() {
   const [showMysteryEvent, setShowMysteryEvent] = useState(false);
   const [purchasedShopIds, setPurchasedShopIds] = useState<string[]>([]);
   const [forbiddenRelics, setForbiddenRelics] = useState(0);
+  const [timeFreezeActive, setTimeFreezeActive] = useState(false);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
@@ -193,6 +194,28 @@ export function App() {
   const gameState = runState.currentGameState;
 
   useEffect(() => {
+    if (
+      timeFreezeActive &&
+      runState.phase === 'in_battle' &&
+      gameState &&
+      gameState.sideToMove === 'black' &&
+      (gameState.status === 'playing' || gameState.status === 'check')
+    ) {
+      setRunState((prev) => {
+        if (!prev.currentGameState) return prev;
+        return {
+          ...prev,
+          currentGameState: {
+            ...prev.currentGameState,
+            sideToMove: 'white',
+            turnNumber: prev.currentGameState.turnNumber + 1,
+          },
+        };
+      });
+      setTimeFreezeActive(false);
+      return;
+    }
+
     if (
       showRunMap ||
       showShop ||
@@ -273,6 +296,7 @@ export function App() {
 
     return () => window.clearTimeout(timer);
   }, [
+    timeFreezeActive,
     showRunMap,
     showShop,
     showMysteryEvent,
@@ -330,6 +354,7 @@ export function App() {
     setPrevAiScore(null);
     setLastPlayerMove(undefined);
     setLastAiInfo(null);
+    setTimeFreezeActive(false);
   }
 
   function cleanseOneScar() {
@@ -347,6 +372,7 @@ export function App() {
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
     setForbiddenRelics(0);
+    setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowRunMap(true);
@@ -361,6 +387,7 @@ export function App() {
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
     setForbiddenRelics(0);
+    setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
     setShowRunMap(true);
@@ -372,6 +399,7 @@ export function App() {
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
     setForbiddenRelics(0);
+    setTimeFreezeActive(false);
     setShowRunMap(false);
     setShowShop(false);
     setShowMysteryEvent(false);
@@ -425,6 +453,25 @@ export function App() {
     } else if (item.id === 'forbidden_relic') {
       setForbiddenRelics((prev) => prev + 1);
     }
+  }
+
+  function handleActivateRelic() {
+    if (
+      forbiddenRelics <= 0 ||
+      timeFreezeActive ||
+      runState.phase !== 'in_battle' ||
+      !gameState ||
+      gameState.sideToMove !== 'white' ||
+      (gameState.status !== 'playing' && gameState.status !== 'check')
+    ) {
+      return;
+    }
+    setForbiddenRelics((prev) => prev - 1);
+    setTimeFreezeActive(true);
+    setBanter({
+      tone: 'impressed',
+      text: 'Hei... curang! Kenapa waktuku dibekukan?!',
+    });
   }
 
   function handleLeaveShop() {
@@ -940,6 +987,26 @@ export function App() {
               </div>
             )}
           </div>
+
+          {(forbiddenRelics > 0 || timeFreezeActive) &&
+            !isGameOver &&
+            gameState.sideToMove === 'white' &&
+            gameState.turnPhase === 'main_action' && (
+              <button
+                type="button"
+                disabled={timeFreezeActive}
+                onClick={handleActivateRelic}
+                className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                  timeFreezeActive
+                    ? 'cursor-not-allowed border-purple-500/50 bg-purple-950/60 text-purple-300'
+                    : 'border-purple-500 bg-purple-600/20 text-purple-200 hover:bg-purple-600/35'
+                }`}
+              >
+                {timeFreezeActive
+                  ? '⏳ Time Freeze Aktif — Langkah berikutnya milikmu lagi!'
+                  : `⚡ Use Forbidden Relic: Skip AI Turn (×${forbiddenRelics})`}
+              </button>
+            )}
 
           {gameState.turnPhase === 'bonus_action' &&
             gameState.sideToMove === 'white' && (
