@@ -418,6 +418,36 @@ export function App() {
     });
   }
 
+  function applyRandomMartyrScar() {
+    const rng = getRunRng(rogueRun);
+
+    setRunState((prev) => {
+      const candidates = prev.army
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => p.type !== 'king' && !p.scar);
+      if (candidates.length === 0) return prev;
+
+      const target = rng.pick(candidates);
+      const nextArmy = [...prev.army];
+      nextArmy[target.idx] = { ...target.p, scar: 'martyr_scar' };
+
+      let nextGameState = prev.currentGameState;
+      if (prev.currentGameState) {
+        const nextBoard = { ...prev.currentGameState.board };
+        for (const [sq, piece] of Object.entries(nextBoard) as Array<
+          [Square, (typeof nextBoard)[Square]]
+        >) {
+          if (piece && piece.id === target.p.id) {
+            nextBoard[sq] = { ...piece, scar: 'martyr_scar' };
+          }
+        }
+        nextGameState = { ...prev.currentGameState, board: nextBoard };
+      }
+
+      return { ...prev, army: nextArmy, currentGameState: nextGameState };
+    });
+  }
+
   function handleDebugApplyMartyrScar() {
     if (!inspectedPiece || inspectedPiece.type === 'king') return;
     const targetId = inspectedPiece.id;
@@ -512,6 +542,9 @@ export function App() {
     }
     if (choice.grantsRelic) {
       setForbiddenRelics((prev) => prev + 1);
+    }
+    if (choice.grantsMartyrScar) {
+      applyRandomMartyrScar();
     }
     setRogueRun((prev) => advanceToNextNode(addCoins(prev, choice.coinDelta)));
     setShowMysteryEvent(false);

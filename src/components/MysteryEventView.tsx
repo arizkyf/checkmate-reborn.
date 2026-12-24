@@ -2,12 +2,18 @@ import { useMemo } from 'react';
 import { createSeededRng } from '../core/rng';
 
 export interface MysteryChoice {
-  id: 'take_coins' | 'take_big_risk' | 'take_relic' | 'cleanse_and_coins';
+  id:
+    | 'take_coins'
+    | 'take_big_risk'
+    | 'take_relic'
+    | 'cleanse_and_coins'
+    | 'martyr_pact';
   label: string;
   description: string;
   coinDelta: number;
   grantsRelic?: boolean;
   cleansesScar?: boolean;
+  grantsMartyrScar?: boolean;
 }
 
 interface MysteryEventData {
@@ -33,7 +39,8 @@ const MYSTERY_EVENTS: MysteryEventData[] = [
       {
         id: 'take_relic',
         label: 'Tukar dengan Relik',
-        description: 'Dapat +15 Coins & 1 Forbidden Relic untuk pertempuran nanti.',
+        description:
+          'Dapat +15 Coins & 1 Forbidden Relic untuk pertempuran nanti.',
         coinDelta: 15,
         grantsRelic: true,
       },
@@ -57,6 +64,28 @@ const MYSTERY_EVENTS: MysteryEventData[] = [
         label: 'Ambil Persembahan',
         description: 'Dapat +60 Coins langsung.',
         coinDelta: 60,
+      },
+    ],
+  },
+  {
+    id: 'altar_of_sacrifice',
+    title: 'Altar Pengorbanan',
+    flavor:
+      'Bilah belati berkarat tertancap di atas batu altar yang dipenuhi abu perang.',
+    choices: [
+      {
+        id: 'martyr_pact',
+        label: 'Terima Kutukan Martyr',
+        description:
+          'Dapat +50 Coins, tetapi 1 bidak non-King acak menerima Martyr Scar (meledak bersama penyerang saat ditangkap).',
+        coinDelta: 50,
+        grantsMartyrScar: true,
+      },
+      {
+        id: 'take_coins',
+        label: 'Tinggalkan Altar',
+        description: 'Pilih jalan aman dan dapat +25 Coins.',
+        coinDelta: 25,
       },
     ],
   },
