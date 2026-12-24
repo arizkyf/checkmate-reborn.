@@ -450,32 +450,6 @@ export function App() {
     });
   }
 
-  function handleDebugApplyMartyrScar() {
-    if (!inspectedPiece || inspectedPiece.type === 'king') return;
-    const targetId = inspectedPiece.id;
-
-    setRunState((prev) => {
-      const nextArmy = prev.army.map((p) =>
-        p.id === targetId ? { ...p, scar: 'martyr_scar' as const } : p
-      );
-
-      let nextGameState = prev.currentGameState;
-      if (prev.currentGameState) {
-        const nextBoard = { ...prev.currentGameState.board };
-        for (const [sq, piece] of Object.entries(nextBoard) as Array<
-          [Square, (typeof nextBoard)[Square]]
-        >) {
-          if (piece && piece.id === targetId) {
-            nextBoard[sq] = { ...piece, scar: 'martyr_scar' };
-          }
-        }
-        nextGameState = { ...prev.currentGameState, board: nextBoard };
-      }
-
-      return { ...prev, army: nextArmy, currentGameState: nextGameState };
-    });
-  }
-
   function handleStartNormalRun(boardMode: BoardMode) {
     setRunState(createNewRunState({ boardMode }));
     setRogueRun(createInitialRunState());
@@ -1190,16 +1164,6 @@ export function App() {
                   {lastAiInfo.depth})
                 </div>
               )}
-              <button
-                type="button"
-                disabled={!inspectedPiece || inspectedPiece.type === 'king'}
-                onClick={handleDebugApplyMartyrScar}
-                className="mt-2 w-full rounded border border-amber-500/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/30 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {inspectedPiece && inspectedPiece.type !== 'king'
-                  ? `[DEV] Give Martyr Scar to ${inspectedPiece.type} (${inspectedPiece.position})`
-                  : '[DEV] Pilih non-King piece dulu untuk Martyr Scar'}
-              </button>
             </div>
           )}
 
