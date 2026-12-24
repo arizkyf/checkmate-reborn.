@@ -183,6 +183,9 @@ export function App() {
   const [purchasedShopIds, setPurchasedShopIds] = useState<string[]>([]);
   const [forbiddenRelics, setForbiddenRelics] = useState(0);
   const [timeFreezeActive, setTimeFreezeActive] = useState(false);
+  const [swapFateCharges, setSwapFateCharges] = useState(1);
+  const [swapFateMode, setSwapFateMode] = useState(false);
+  const [swapFirstSquare, setSwapFirstSquare] = useState<Square | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
@@ -409,9 +412,9 @@ export function App() {
       : selectedSquare;
 
   const legalMovesForSelected = useMemo(() => {
-    if (!gameState || !activeSelectedSquare) return [];
+    if (!gameState || !activeSelectedSquare || swapFateMode) return [];
     return getLegalMovesForSquare(gameState, activeSelectedSquare);
-  }, [gameState, activeSelectedSquare]);
+  }, [gameState, activeSelectedSquare, swapFateMode]);
 
   const inspectedPiece = useMemo(() => {
     if (!gameState) return null;
@@ -450,6 +453,8 @@ export function App() {
     setLastPlayerMove(undefined);
     setLastAiInfo(null);
     setTimeFreezeActive(false);
+    setSwapFateMode(false);
+    setSwapFirstSquare(null);
   }
 
   function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
@@ -585,6 +590,7 @@ export function App() {
     setRogueRun(hasBonusCoins ? addCoins(freshRogueRun, 10) : freshRogueRun);
     setPurchasedShopIds([]);
     setForbiddenRelics(hasStartingRelic ? 1 : 0);
+    setSwapFateCharges(1);
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
@@ -611,6 +617,7 @@ export function App() {
     setRogueRun(hasBonusCoins ? addCoins(freshRogueRun, 10) : freshRogueRun);
     setPurchasedShopIds([]);
     setForbiddenRelics(hasStartingRelic ? 1 : 0);
+    setSwapFateCharges(1);
     setTimeFreezeActive(false);
     setShowShop(false);
     setShowMysteryEvent(false);
@@ -628,6 +635,7 @@ export function App() {
     setRogueRun(createInitialRunState());
     setPurchasedShopIds([]);
     setForbiddenRelics(0);
+    setSwapFateCharges(1);
     setTimeFreezeActive(false);
     setShowRunMap(false);
     setShowShop(false);
@@ -768,6 +776,54 @@ export function App() {
     const isGameOver =
       gameState.status !== 'playing' && gameState.status !== 'check';
     if (isGameOver) return;
+
+    if (swapFateMode) {
+      const clickedPiece = getPieceAt(gameState.board, square);
+      if (!clickedPiece || clickedPiece.side !== 'white') {
+        return;
+      }
+
+      if (!swapFirstSquare) {
+        setSwapFirstSquare(square);
+        setSelectedSquare(square);
+        return;
+      }
+
+      if (swapFirstSquare === square) {
+        setSwapFirstSquare(null);
+        setSelectedSquare(null);
+        return;
+      }
+
+      setRunState((prev) => {
+        if (!prev.currentGameState) return prev;
+        const nextBoard = { ...prev.currentGameState.board };
+        const pieceA = nextBoard[swapFirstSquare];
+        const pieceB = nextBoard[square];
+        if (!pieceA || !pieceB) return prev;
+
+        nextBoard[swapFirstSquare] = { ...pieceB, position: swapFirstSquare };
+        nextBoard[square] = { ...pieceA, position: square };
+
+        return {
+          ...prev,
+          currentGameState: {
+            ...prev.currentGameState,
+            board: nextBoard,
+          },
+        };
+      });
+
+      setSwapFateCharges((prev) => Math.max(0, prev - 1));
+      setSwapFateMode(false);
+      setSwapFirstSquare(null);
+      setSelectedSquare(null);
+      setBanter({
+        tone: 'impressed',
+        text: `Swap Fate! Posisi ${swapFirstSquare.toUpperCase()} & ${square.toUpperCase()} tertukar.`,
+      });
+      return;
+    }
 
     if (gameState.turnPhase === 'bonus_action') {
       const matchingBonus = legalMovesForSelected.filter(
@@ -1333,6 +1389,31 @@ export function App() {
                 {timeFreezeActive
                   ? '⏳ Time Freeze Aktif — Langkah berikutnya milikmu lagi!'
                   : `⚡ Use Forbidden Relic: Skip AI Turn (×${forbiddenRelics})`}
+              </button>
+            )}
+
+          {(swapFateCharges > 0 || swapFateMode) &&
+            !isGameOver &&
+            gameState.sideToMove === 'white' &&
+            gameState.turnPhase === 'main_action' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSwapFateMode((prev) => !prev);
+                  setSwapFirstSquare(null);
+                  setSelectedSquare(null);
+                }}
+                className={`w-full rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                  swapFateMode
+                    ? 'border-sky-400 bg-sky-900/60 text-sky-100'
+                    : 'border-sky-600/80 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60'
+                }`}
+              >
+                {swapFateMode
+                  ? swapFirstSquare
+                    ? `🔀 Pilih bidak White kedua untuk tukar dengan ${swapFirstSquare.toUpperCase()} (Klik lagi untuk batal)`
+                    : '🔀 Pilih bidak White pertama di papan (Klik lagi untuk batal)'
+                  : `🔀 Use Swap Fate: Tukar 2 Bidak (×${swapFateCharges})`}
               </button>
             )}
 
