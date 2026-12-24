@@ -1,11 +1,9 @@
 import {
-  FILES,
   MUTATION_METADATA,
-  RANKS,
   SCAR_METADATA,
   VARIANT_METADATA,
 } from '../core/constants';
-import { findKingSquare, getPieceAt } from '../core/engine';
+import { getPieceAt } from '../core/engine';
 import type { GameState, Move, Square } from '../core/types';
 import { PIECE_UNICODE } from './pieceSymbols';
 
@@ -14,214 +12,148 @@ interface ChessBoardProps {
   selectedSquare: Square | null;
   legalMoves: Move[];
   onSquareClick: (square: Square) => void;
+  tombstoneSquare?: Square | null;
 }
 
-const DISPLAY_RANKS = [...RANKS].reverse();
+const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
+const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
 export function ChessBoard({
   gameState,
   selectedSquare,
   legalMoves,
   onSquareClick,
+  tombstoneSquare = null,
 }: ChessBoardProps) {
-  const checkedKingSquare = gameState.isInCheck
-    ? findKingSquare(gameState.board, gameState.sideToMove)
-    : null;
-
-  const legalTargets = new Map<Square, Move[]>();
-  for (const move of legalMoves) {
-    const existing = legalTargets.get(move.to);
-    if (existing) {
-      existing.push(move);
-    } else {
-      legalTargets.set(move.to, [move]);
-    }
-  }
-
   const lastMove =
     gameState.moveHistory.length > 0
       ? gameState.moveHistory[gameState.moveHistory.length - 1].move
       : null;
 
-  const bonusSquare =
-    gameState.turnPhase === 'bonus_action'
-      ? gameState.pendingBonusAction?.square ?? null
-      : null;
+  const legalTargetMap = new Map<Square, Move>();
+  for (const move of legalMoves) {
+    legalTargetMap.set(move.to, move);
+  }
 
   return (
-    <div className="inline-block rounded-2xl border border-amber-500/20 bg-stone-900 p-3 shadow-2xl ring-1 ring-black/40">
-      <div className="flex">
-        {/* Left Rank Coordinates (8..1) */}
-        <div className="mr-1.5 flex flex-col justify-around py-0.5 text-[11px] font-semibold text-stone-400 select-none">
-          {DISPLAY_RANKS.map((rank) => (
-            <span
-              key={rank}
-              className="flex h-11 w-3.5 items-center justify-center sm:h-16"
-            >
-              {rank}
-            </span>
-          ))}
-        </div>
+    <div className="inline-block overflow-hidden rounded-xl border-2 border-stone-700 bg-stone-900 p-1.5 shadow-2xl">
+      <div className="grid grid-cols-8 gap-0 overflow-hidden rounded-lg">
+        {RANKS.map((rank, rIdx) =>
+          FILES.map((file, fIdx) => {
+            const square = `${file}${rank}` as Square;
+            const piece = getPieceAt(gameState.board, square);
+            const isLight = (rIdx + fIdx) % 2 === 0;
+            const isSelected = selectedSquare === square;
+            const isLastMoveSq =
+              lastMove !== null &&
+              (lastMove.from === square || lastMove.to === square);
+            const legalMove = legalTargetMap.get(square);
+            const isLegalTarget = Boolean(legalMove);
+            const isCapture = Boolean(legalMove && legalMove.capturedPieceType);
+            const isTombstone = tombstoneSquare === square;
+            const isInCheckKing =
+              gameState.status === 'check' &&
+              piece?.type === 'king' &&
+              piece.side === gameState.sideToMove;
 
-        <div>
-          <div className="grid grid-cols-8 overflow-hidden rounded-lg border-2 border-stone-700 shadow-inner">
-            {DISPLAY_RANKS.map((rank, rankIdx) =>
-              FILES.map((file, fileIdx) => {
-                const square = `${file}${rank}` as Square;
-                const piece = getPieceAt(gameState.board, square);
-                const isLight = (fileIdx + rankIdx) % 2 === 0;
-                const isSelected = selectedSquare === square;
-                const isBonusOrigin = bonusSquare === square;
-                const targetMoves = legalTargets.get(square);
-                const isLegalTarget = Boolean(
-                  targetMoves && targetMoves.length > 0
-                );
-                const isCaptureTarget = Boolean(isLegalTarget && piece);
-                const isSiegeTarget = Boolean(
-                  targetMoves?.some((m) => m.specialAction === 'siege_breaker')
-                );
-                const isPhantomTarget = Boolean(
-                  targetMoves?.some((m) => m.specialAction === 'phantom_step')
-                );
-                const isBloodboundTarget = Boolean(
-                  targetMoves?.some(
-                    (m) => m.specialAction === 'bloodbound_retreat'
-                  )
-                );
-                const isWoundedStepTarget = Boolean(
-                  targetMoves?.some((m) => m.specialAction === 'wounded_step')
-                );
-                const isCastlingTarget = Boolean(
-                  targetMoves?.some(
-                    (m) =>
-                      m.specialAction === 'castling_kingside' ||
-                      m.specialAction === 'castling_queenside'
-                  )
-                );
-                const isCheckedKing = checkedKingSquare === square;
-                const isLastMoveSquare =
-                  lastMove?.from === square || lastMove?.to === square;
+            let bgClass = isLight ? 'bg-stone-300' : 'bg-stone-600';
+            if (isLastMoveSq) {
+              bgClass = isLight ? 'bg-amber-200' : 'bg-amber-600/80';
+            }
+            if (isSelected) {
+              bgClass = 'bg-sky-400';
+            }
+            if (isInCheckKing) {
+              bgClass = 'bg-rose-500';
+            }
 
-                let bgClass = isLight ? 'bg-amber-100/90' : 'bg-stone-600';
-                if (isCheckedKing) {
-                  bgClass = 'bg-rose-600';
-                } else if (isBonusOrigin) {
-                  bgClass =
-                    gameState.pendingBonusAction?.kind === 'bloodbound_retreat'
-                      ? 'bg-rose-400'
-                      : 'bg-violet-400';
-                } else if (isSelected) {
-                  bgClass = 'bg-amber-300';
-                } else if (isLastMoveSquare) {
-                  bgClass = isLight ? 'bg-amber-200' : 'bg-amber-700/75';
-                }
-
-                const variantMeta =
-                  piece?.variant ? VARIANT_METADATA[piece.variant] : null;
-                const mutationMeta =
-                  piece?.mutation ? MUTATION_METADATA[piece.mutation] : null;
-                const scarMeta = piece?.scar ? SCAR_METADATA[piece.scar] : null;
-                const isAbilitySpent = Boolean(
-                  piece &&
-                    variantMeta?.hasActiveUseLimit &&
-                    piece.abilityState.abilityUsed
-                );
-
-                let dotColorClass = 'bg-emerald-600/80 ring-emerald-200/70';
-                if (isPhantomTarget) {
-                  dotColorClass = 'bg-violet-500/90 ring-violet-200/80';
-                } else if (isBloodboundTarget) {
-                  dotColorClass = 'bg-rose-500/90 ring-rose-200/80';
-                } else if (isWoundedStepTarget) {
-                  dotColorClass = 'bg-amber-500/90 ring-amber-200/80';
-                } else if (isCastlingTarget) {
-                  dotColorClass = 'bg-sky-500/90 ring-sky-200/80';
-                }
-
-                return (
-                  <button
-                    key={square}
-                    type="button"
-                    onClick={() => onSquareClick(square)}
-                    aria-label={`Square ${square}${piece ? `, ${piece.side} ${piece.type}` : ''}${variantMeta ? ` (${variantMeta.name})` : ''}${mutationMeta ? ` [${mutationMeta.name}]` : ''}${scarMeta ? ` [${scarMeta.name}]` : ''}`}
-                    className={`relative flex h-11 w-11 items-center justify-center sm:h-16 sm:w-16 ${bgClass} select-none transition-colors hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
+            return (
+              <button
+                key={square}
+                type="button"
+                onClick={() => onSquareClick(square)}
+                aria-label={`${square}${piece ? ` ${piece.side} ${piece.type}` : ''}${isTombstone ? ' tombstone echo' : ''}`}
+                className={`relative flex h-11 w-11 items-center justify-center transition-colors sm:h-14 sm:w-14 md:h-16 md:w-16 ${bgClass} ${
+                  isTombstone ? 'ring-2 ring-inset ring-purple-400/80' : ''
+                } hover:brightness-105 focus:outline-none`}
+              >
+                {/* Koordinat Rank (kolom paling kiri) */}
+                {fIdx === 0 && (
+                  <span
+                    className={`pointer-events-none absolute left-1 top-0.5 text-[9px] font-bold ${
+                      isLight ? 'text-stone-600' : 'text-stone-300'
+                    }`}
                   >
-                    {piece && (
-                      <span
-                        className={`text-3xl leading-none sm:text-4xl ${
-                          piece.side === 'white'
-                            ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
-                            : 'text-stone-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.28)]'
-                        }`}
-                      >
-                        {PIECE_UNICODE[piece.side][piece.type]}
+                    {rank}
+                  </span>
+                )}
+
+                {/* Koordinat File (baris paling bawah) */}
+                {rIdx === 7 && (
+                  <span
+                    className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] font-bold ${
+                      isLight ? 'text-stone-600' : 'text-stone-300'
+                    }`}
+                  >
+                    {file}
+                  </span>
+                )}
+
+                {/* Ikon Tombstone Echo */}
+                {isTombstone && (
+                  <span
+                    className="pointer-events-none absolute right-0.5 top-0.5 z-10 text-xs drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                    title={`Tombstone Echo (${square.toUpperCase()})`}
+                  >
+                    🪦
+                  </span>
+                )}
+
+                {/* Indicator langkah legal (titik atau ring capture) */}
+                {isLegalTarget && !isCapture && (
+                  <span className="pointer-events-none absolute h-3.5 w-3.5 rounded-full bg-stone-900/35" />
+                )}
+                {isLegalTarget && isCapture && (
+                  <span className="pointer-events-none absolute inset-1 rounded-full border-4 border-rose-500/70" />
+                )}
+
+                {/* Simbol Bidak */}
+                {piece && (
+                  <span
+                    className={`pointer-events-none select-none text-3xl leading-none sm:text-4xl md:text-[2.6rem] ${
+                      piece.side === 'white'
+                        ? 'text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]'
+                        : 'text-stone-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.35)]'
+                    }`}
+                  >
+                    {PIECE_UNICODE[piece.side][piece.type]}
+                  </span>
+                )}
+
+                {/* Badge kecil jika bidak punya Variant / Mutation / Scar */}
+                {piece && (piece.variant || piece.mutation || piece.scar) && (
+                  <div className="pointer-events-none absolute bottom-0.5 left-0.5 flex gap-0.5">
+                    {piece.variant && (
+                      <span className="rounded bg-violet-700 px-0.5 text-[7px] font-bold leading-tight text-white">
+                        {VARIANT_METADATA[piece.variant].shortCode}
                       </span>
                     )}
-
-                    {variantMeta && (
-                      <span
-                        title={`${variantMeta.name}${isAbilitySpent ? ' (Used)' : ' (Active)'}`}
-                        className={`pointer-events-none absolute top-0.5 right-0.5 rounded px-1 text-[9px] leading-tight font-bold shadow ${
-                          isAbilitySpent
-                            ? 'bg-stone-800/85 text-stone-400 line-through'
-                            : piece?.variant === 'guardian_pawn'
-                              ? 'bg-sky-600 text-white'
-                              : 'bg-violet-600 text-white'
-                        }`}
-                      >
-                        {variantMeta.shortCode}
+                    {piece.mutation && (
+                      <span className="rounded bg-rose-700 px-0.5 text-[7px] font-bold leading-tight text-white">
+                        {MUTATION_METADATA[piece.mutation].shortCode}
                       </span>
                     )}
-
-                    {(mutationMeta || scarMeta) && (
-                      <div className="pointer-events-none absolute bottom-0.5 left-0.5 flex gap-0.5">
-                        {mutationMeta && (
-                          <span
-                            title={mutationMeta.name}
-                            className="rounded bg-rose-600 px-1 text-[9px] leading-tight font-bold text-white shadow"
-                          >
-                            {mutationMeta.shortCode}
-                          </span>
-                        )}
-                        {scarMeta && (
-                          <span
-                            title={scarMeta.name}
-                            className="rounded bg-amber-600 px-1 text-[9px] leading-tight font-bold text-white shadow"
-                          >
-                            {scarMeta.shortCode}
-                          </span>
-                        )}
-                      </div>
+                    {piece.scar && (
+                      <span className="rounded bg-amber-700 px-0.5 text-[7px] font-bold leading-tight text-white">
+                        {SCAR_METADATA[piece.scar].shortCode}
+                      </span>
                     )}
-
-                    {isLegalTarget && !isCaptureTarget && (
-                      <span
-                        className={`pointer-events-none absolute h-3.5 w-3.5 rounded-full ring-2 ${dotColorClass}`}
-                      />
-                    )}
-
-                    {isCaptureTarget && (
-                      <span
-                        className={`pointer-events-none absolute inset-1 rounded-full border-4 ${
-                          isSiegeTarget
-                            ? 'border-dashed border-violet-500/95'
-                            : 'border-rose-500/85'
-                        }`}
-                      />
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Bottom File Coordinates (a..h) */}
-          <div className="mt-1.5 grid grid-cols-8 px-0.5 text-center text-[11px] font-semibold text-stone-400 uppercase select-none">
-            {FILES.map((file) => (
-              <span key={file}>{file}</span>
-            ))}
-          </div>
-        </div>
+                  </div>
+                )}
+              </button>
+            );
+          })
+        )}
       </div>
     </div>
   );
