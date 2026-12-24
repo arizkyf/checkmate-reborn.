@@ -86,6 +86,12 @@ import {
 } from './state/metaProgression';
 import type { MetaUpgradeId } from './state/metaUpgrades';
 import { uploadPlaytestLogToSheet } from './state/playtestLog';
+import {
+  clearTombstone,
+  loadTombstone,
+  saveTombstone,
+  type TombstoneData,
+} from './state/tombstone';
 
 type BlackControlMode = 'smart_ai' | 'random' | 'manual';
 
@@ -163,6 +169,9 @@ export function App() {
   const [meta, setMeta] = useState<MetaProgression>(() =>
     loadMetaProgression()
   );
+  const [tombstone, setTombstone] = useState<TombstoneData | null>(() =>
+    loadTombstone()
+  );
   const [showRunMap, setShowRunMap] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showMysteryEvent, setShowMysteryEvent] = useState(false);
@@ -214,6 +223,22 @@ export function App() {
     ) {
       archivePlaytestLog(runState.playtestLog);
       void uploadPlaytestLogToSheet(runState.playtestLog);
+
+      if (runState.phase === 'run_failed' && runState.currentGameState) {
+        const whiteKing = getAllPieces(
+          runState.currentGameState.board,
+          'white'
+        ).find((p) => p.type === 'king');
+        if (whiteKing) {
+          const nextTombstone: TombstoneData = {
+            square: whiteKing.position,
+            battleNumber: runState.battleNumber,
+            createdAt: new Date().toISOString(),
+          };
+          saveTombstone(nextTombstone);
+          setTombstone(nextTombstone);
+        }
+      }
 
       const hasAnyScar = runState.army.some((p) => Boolean(p.scar));
       const hasAnyVariant = runState.army.some((p) => Boolean(p.variant));
@@ -422,6 +447,20 @@ export function App() {
 
   function handlePurchaseMetaUpgrade(upgradeId: MetaUpgradeId) {
     setMeta((prev) => purchaseMetaUpgrade(prev, upgradeId));
+  }
+
+  function checkAndClaimTombstone(destination: Square, side: 'white' | 'black') {
+    if (!tombstone || side !== 'white' || destination !== tombstone.square) {
+      return;
+    }
+
+    clearTombstone();
+    setTombstone(null);
+    applyRandomMutation();
+    setBanter({
+      tone: 'impressed',
+      text: `Batu nisan di ${destination} terserap! Bidakmu mendapat Mutation.`,
+    });
   }
 
   function cleanseOneScar() {
@@ -719,6 +758,7 @@ export function App() {
           setBanter(generateDefeatedBanter(battleTheme));
         }
         setRunState(nextRun);
+        checkAndClaimTombstone(chosen.to, chosen.side);
         setSelectedSquare(null);
         setInspectedSquare(chosen.to);
       }
@@ -756,6 +796,7 @@ export function App() {
           setBanter(generateDefeatedBanter(battleTheme));
         }
         setRunState(nextRun);
+        checkAndClaimTombstone(chosen.to, chosen.side);
         const nextBonusSq =
           nextRun.currentGameState?.turnPhase === 'bonus_action'
             ? nextRun.currentGameState.pendingBonusAction?.square ?? null
@@ -814,6 +855,7 @@ export function App() {
       setBanter(generateDefeatedBanter(battleTheme));
     }
     setRunState(nextRun);
+    checkAndClaimTombstone(chosen.to, chosen.side);
     setPendingPromotion(null);
     const nextBonusSq =
       nextRun.currentGameState?.turnPhase === 'bonus_action'
@@ -1200,6 +1242,24 @@ export function App() {
               </div>
             )}
           </div>
+
+          {tombstone && (
+            <div className="rounded-lg border border-stone-600/70 bg-stone-950/80 px-3 py-2 text-xs text-stone-200">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-300">
+                  🪦 Tombstone Echo: {tombstone.square.toUpperCase()}
+                </span>
+                <span className="rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                  B{tombstone.battleNumber}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-stone-400">
+                Langkahkan bidak White ke kotak{' '}
+                <strong className="text-stone-200">{tombstone.square}</strong>{' '}
+                untuk menyerap Mutation acak.
+              </p>
+            </div>
+          )}
 
           {(forbiddenRelics > 0 || timeFreezeActive) &&
             !isGameOver &&
