@@ -1,10 +1,7 @@
 import { useState } from 'react';
-import { type ActiveVariantId, VARIANT_METADATA } from '../core/constants';
-import {
-  type BoardMode,
-  getBattleDefinition,
-  STARTING_VARIANT_POOL,
-} from '../state';
+import { BANTER_AVATARS } from '../ai';
+import type { ActiveVariantId } from '../core/constants';
+import type { BoardMode } from '../state';
 import { PIECE_UNICODE } from './pieceSymbols';
 
 interface RunSetupScreenProps {
@@ -12,350 +9,254 @@ interface RunSetupScreenProps {
   onStartDebugRun: (variant: ActiveVariantId, boardMode: BoardMode) => void;
 }
 
-interface PreviewSquare {
-  piece?: string;
-  side?: 'white' | 'black';
+type PreviewThemeKey = keyof typeof BANTER_AVATARS;
+
+const PREVIEW_BOARD: Array<{
+  sq: string;
+  symbol: string;
+  side: 'white' | 'black';
+  tone: 'light' | 'dark';
   badge?: string;
   badgeColor?: string;
-  highlight?: 'origin' | 'target' | 'capture';
-}
-
-// 5x5 tactical chess diorama showcasing Standard Chess + Variants (PK, GP, SR).
-const PREVIEW_GRID: PreviewSquare[][] = [
-  [
-    { piece: '♜', side: 'black' },
-    {},
-    { piece: '♛', side: 'black', highlight: 'capture' },
-    {},
-    { piece: '♚', side: 'black' },
-  ],
-  [
-    {},
-    { piece: '♟', side: 'black', badge: 'GP', badgeColor: 'bg-sky-600' },
-    { piece: '♞', side: 'black' },
-    {},
-    { piece: '♟', side: 'black' },
-  ],
-  [
-    {},
-    {},
-    { highlight: 'target' },
-    { piece: '♘', side: 'white', badge: 'PK', badgeColor: 'bg-violet-600', highlight: 'origin' },
-    {},
-  ],
-  [
-    { piece: '♙', side: 'white' },
-    {},
-    { piece: '♙', side: 'white', badge: 'GP', badgeColor: 'bg-sky-600' },
-    {},
-    { highlight: 'target' },
-  ],
-  [
-    { piece: '♖', side: 'white', badge: 'SR', badgeColor: 'bg-violet-600' },
-    {},
-    { piece: '♕', side: 'white' },
-    { piece: '♔', side: 'white' },
-    {},
-  ],
+  ring?: boolean;
+}> = [
+  { sq: 'a8', symbol: PIECE_UNICODE.black.rook, side: 'black', tone: 'light' },
+  { sq: 'b8', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'c8', symbol: PIECE_UNICODE.black.queen, side: 'black', tone: 'light', ring: true },
+  { sq: 'd8', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'e8', symbol: PIECE_UNICODE.black.king, side: 'black', tone: 'light' },
+  { sq: 'f8', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'a7', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'b7', symbol: PIECE_UNICODE.white.rook, side: 'white', tone: 'light', badge: 'SR', badgeColor: 'bg-sky-600' },
+  { sq: 'c7', symbol: PIECE_UNICODE.black.knight, side: 'black', tone: 'dark' },
+  { sq: 'd7', symbol: '', side: 'black', tone: 'light' },
+  { sq: 'e7', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'f7', symbol: PIECE_UNICODE.black.rook, side: 'black', tone: 'light', badge: 'MK', badgeColor: 'bg-purple-600' },
+  { sq: 'a6', symbol: PIECE_UNICODE.white.pawn, side: 'white', tone: 'light' },
+  { sq: 'b6', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'c6', symbol: '', side: 'black', tone: 'light' },
+  { sq: 'd6', symbol: PIECE_UNICODE.white.knight, side: 'white', tone: 'dark', badge: 'PK', badgeColor: 'bg-indigo-600' },
+  { sq: 'e6', symbol: '', side: 'black', tone: 'light' },
+  { sq: 'f6', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'a5', symbol: '', side: 'black', tone: 'dark', badge: 'SK', badgeColor: 'bg-amber-600' },
+  { sq: 'b5', symbol: PIECE_UNICODE.white.pawn, side: 'white', tone: 'light' },
+  { sq: 'c5', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'd5', symbol: '', side: 'black', tone: 'light' },
+  { sq: 'e5', symbol: '', side: 'black', tone: 'dark' },
+  { sq: 'f5', symbol: PIECE_UNICODE.white.king, side: 'white', tone: 'light' },
 ];
 
-const VARIANT_ICONS: Record<ActiveVariantId, string> = {
-  phantom_knight: PIECE_UNICODE.white.knight,
-  guardian_pawn: PIECE_UNICODE.white.pawn,
-  siege_rook: PIECE_UNICODE.white.rook,
-};
+const DEBUG_VARIANTS: Array<{
+  id: ActiveVariantId;
+  label: string;
+  tag: string;
+}> = [
+  { id: 'phantom_knight', label: 'Phantom Knight', tag: 'PK' },
+  { id: 'guardian_pawn', label: 'Guardian Pawn', tag: 'GP' },
+  { id: 'siege_rook', label: 'Siege Rook', tag: 'SR' },
+];
 
-const BATTLE_ICONS: Record<1 | 2 | 3, string> = {
-  1: PIECE_UNICODE.black.pawn,
-  2: PIECE_UNICODE.black.knight,
-  3: PIECE_UNICODE.black.queen,
-};
+const PREVIEW_THEMES = Object.keys(BANTER_AVATARS) as PreviewThemeKey[];
+
+const FALLBACK_BANTERS = [
+  'Barisan depan sudah terkunci. Coba tembus kalau berani.',
+  'Aku tidak main bertahan. Bidakmu bakal tumbang duluan.',
+  'Setiap mutasi punya harga. Aku sudah menghitung langkahmu.',
+  'Abu berputar... satu blunder lagi dan mahkotamu jatuh.',
+];
 
 export function RunSetupScreen({
   onStartNormalRun,
   onStartDebugRun,
 }: RunSetupScreenProps) {
-  const [boardMode, setBoardMode] = useState<BoardMode>('full_16v16');
-  const [debugVariant, setDebugVariant] =
+  const boardMode: BoardMode = 'full_16v16';
+  const [showDebugVariants, setShowDebugVariants] = useState(false);
+  const [selectedVariant, setSelectedVariant] =
     useState<ActiveVariantId>('phantom_knight');
-  const [showDebug, setShowDebug] = useState(false);
+  const [previewThemeIndex, setPreviewThemeIndex] = useState(0);
+
+  const safeThemes = PREVIEW_THEMES.length > 0 ? PREVIEW_THEMES : (['default'] as unknown as PreviewThemeKey[]);
+  const previewTheme = safeThemes[previewThemeIndex % safeThemes.length];
+  const previewAvatar = BANTER_AVATARS[previewTheme] ?? {
+    name: 'Rival AI',
+    emoji: '♚',
+    accentClass: 'border-stone-700 bg-stone-900 text-stone-100',
+  };
+  const previewBanterText =
+    FALLBACK_BANTERS[previewThemeIndex % FALLBACK_BANTERS.length];
+
+  function cyclePreviewTheme() {
+    setPreviewThemeIndex((prev) => (prev + 1) % safeThemes.length);
+  }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      {/* Hero Banner: Chessboard Showcase + Main Action */}
-      <section className="overflow-hidden rounded-2xl border border-amber-500/20 bg-gradient-to-br from-stone-900 via-stone-900 to-stone-950 p-6 shadow-2xl sm:p-8">
-        <div className="grid items-center gap-8 lg:grid-cols-12">
-          {/* Left Column: Title, Chess Identity & Play Controls */}
-          <div className="space-y-5 lg:col-span-7">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold tracking-wider text-amber-300 uppercase">
-              <span className="text-base leading-none">♔</span>
-              Tactical Chess Roguelike
-            </div>
-
+    <div className="mx-auto w-full max-w-4xl">
+      <div className="overflow-hidden rounded-2xl border border-amber-500/25 bg-[#12100e]/95 shadow-[0_24px_70px_rgba(0,0,0,0.65)]">
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          <div className="flex flex-col justify-between p-5 sm:p-6 lg:col-span-7">
             <div>
-              <h1 className="text-4xl font-extrabold tracking-tight text-stone-100 sm:text-5xl">
-                CHECKMATE:{' '}
-                <span className="bg-gradient-to-r from-amber-300 via-amber-400 to-orange-400 bg-clip-text text-transparent">
-                  REBORN
-                </span>
+              <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300">
+                <span>♛</span>
+                <span>Tactical Chess Roguelike · 16v16</span>
+              </div>
+
+              <h1 className="mt-3 text-3xl font-black tracking-tight text-amber-50 sm:text-4xl">
+                CHECKMATE: <span className="text-amber-400">REBORN</span>
               </h1>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-stone-300">
-                Catur klasik yang berevolusi. Pimpin pasukan catur Anda menembus
-                3 ronde duel taktis melawan AI—setiap piece dapat memperoleh{' '}
-                <span className="font-semibold text-violet-300">Variant</span>,{' '}
-                <span className="font-semibold text-rose-300">Mutation</span>,
-                dan menghadapi{' '}
-                <span className="font-semibold text-amber-300">Scar</span>.
+
+              <p className="mt-2 max-w-xl text-xs leading-relaxed text-stone-300 sm:text-sm">
+                Catur roguelite penuh risiko di papan 16v16: rakit{' '}
+                <strong className="text-stone-100">Variant</strong>,{' '}
+                <strong className="text-stone-100">Mutation</strong>, dan{' '}
+                <strong className="text-stone-100">Scar</strong>, tukar posisi
+                dengan <strong className="text-stone-100">Swap Fate</strong>,
+                serap <strong className="text-stone-100">Tombstone Echo</strong>,
+                dan tahan <strong className="text-stone-100">Boss Pulse</strong>.
               </p>
-            </div>
 
-            {/* Board Mode Selector */}
-            <div className="space-y-2">
-              <div className="text-[11px] font-semibold tracking-wider text-stone-400 uppercase">
-                Pilih Format Papan
-              </div>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setBoardMode('full_16v16')}
-                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
-                    boardMode === 'full_16v16'
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-50 shadow-inner'
-                      : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700'
-                  }`}
-                >
-                  <span className="mt-0.5 text-2xl leading-none text-amber-300">
-                    ♔
-                  </span>
-                  <div>
-                    <div className="text-xs font-bold">
-                      Full Board (16 vs 16)
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-stone-400">
-                      32 bidak catur lengkap + rokade aktif.
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setBoardMode('prototype_8v8')}
-                  className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
-                    boardMode === 'prototype_8v8'
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-50 shadow-inner'
-                      : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700'
-                  }`}
-                >
-                  <span className="mt-0.5 text-2xl leading-none text-stone-300">
-                    ♘
-                  </span>
-                  <div>
-                    <div className="text-xs font-bold">
-                      Prototype (8 vs 8)
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-stone-400">
-                      Format cepat 8 bidak sesuai Spec v0.2.
-                    </div>
-                  </div>
-                </button>
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-stone-300">
+                <span className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 font-semibold text-amber-200">
+                  ♜ Full Board 16v16 · Rokade Aktif
+                </span>
+                <span className="rounded-lg border border-stone-700/80 bg-stone-900/70 px-2.5 py-1.5 text-stone-400">
+                  Blood Altar · Boss Mechanics · Web Audio SFX
+                </span>
               </div>
             </div>
 
-            {/* Primary CTA */}
-            <div className="pt-1">
+            <div className="mt-5 space-y-2.5">
               <button
                 type="button"
                 onClick={() => onStartNormalRun(boardMode)}
-                className="group flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-5 py-3.5 text-sm font-extrabold text-stone-950 shadow-lg shadow-amber-500/20 transition hover:from-amber-300 hover:to-amber-400"
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 px-5 py-3 text-sm font-extrabold text-stone-950 shadow-[0_10px_30px_rgba(245,158,11,0.3)] transition hover:brightness-105 active:scale-[0.99]"
               >
-                <span className="text-xl leading-none transition-transform group-hover:scale-110">
-                  ♚
-                </span>
-                Mulai Run Baru (Random Starting Variant)
+                <span>♟</span>
+                <span>Mulai Run Baru (Random Starting Variant)</span>
               </button>
-            </div>
-          </div>
 
-          {/* Right Column: Tactical Chessboard Diorama */}
-          <div className="flex flex-col items-center lg:col-span-5">
-            <div className="rounded-xl border-4 border-stone-800 bg-stone-950 p-2.5 shadow-2xl ring-1 ring-amber-500/20">
-              <div className="grid grid-cols-5 overflow-hidden rounded border border-stone-700">
-                {PREVIEW_GRID.map((row, rIdx) =>
-                  row.map((cell, cIdx) => {
-                    const isLight = (rIdx + cIdx) % 2 === 0;
-                    let bg = isLight ? 'bg-amber-100/90' : 'bg-stone-600';
-                    if (cell.highlight === 'origin') {
-                      bg = 'bg-amber-300';
-                    }
-
-                    return (
-                      <div
-                        key={`${rIdx}-${cIdx}`}
-                        className={`relative flex h-12 w-12 items-center justify-center sm:h-14 sm:w-14 ${bg}`}
-                      >
-                        {cell.piece && (
-                          <span
-                            className={`text-3xl leading-none ${
-                              cell.side === 'white'
-                                ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
-                                : 'text-stone-950 drop-shadow-[0_1px_1px_rgba(255,255,255,0.3)]'
-                            }`}
-                          >
-                            {cell.piece}
-                          </span>
-                        )}
-                        {cell.badge && (
-                          <span
-                            className={`absolute top-0.5 right-0.5 rounded px-1 text-[8px] font-bold text-white shadow ${cell.badgeColor}`}
-                          >
-                            {cell.badge}
-                          </span>
-                        )}
-                        {cell.highlight === 'target' && (
-                          <span className="h-3 w-3 rounded-full bg-violet-500/85 ring-2 ring-violet-200/70" />
-                        )}
-                        {cell.highlight === 'capture' && (
-                          <span className="absolute inset-1 rounded-full border-[3px] border-rose-500/90" />
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-              <div className="mt-2 flex items-center justify-between px-1 text-[11px] text-stone-400">
-                <span>Preview Taktis: Varian &amp; Capture</span>
-                <span className="font-mono text-amber-300">8×8 Chess</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Bottom Grid: 3 Starting Variants + 3-Battle Ladder */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Variants Showcase */}
-        <section className="rounded-2xl border border-stone-800 bg-stone-900/90 p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold tracking-wider text-stone-300 uppercase">
-              3 Starting Variants
-            </h2>
-            <span className="text-[11px] text-stone-500">
-              1 dipilih acak tiap run
-            </span>
-          </div>
-          <div className="mt-3 space-y-2.5">
-            {STARTING_VARIANT_POOL.map((v) => {
-              const meta = VARIANT_METADATA[v];
-              return (
-                <div
-                  key={v}
-                  className="flex items-start gap-3 rounded-xl border border-stone-800 bg-stone-950/70 p-3"
+              <div className="flex items-center justify-between pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowDebugVariants((prev) => !prev)}
+                  className="text-xs font-medium text-stone-400 underline-offset-4 transition hover:text-amber-300 hover:underline"
                 >
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-800 text-2xl text-white">
-                    {VARIANT_ICONS[v]}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-stone-100">
-                        {meta.name}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
-                          v === 'guardian_pawn'
-                            ? 'bg-sky-600'
-                            : 'bg-violet-600'
-                        }`}
-                      >
-                        {meta.shortCode}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-stone-400">
-                      {meta.description}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                  {showDebugVariants
+                    ? 'Sembunyikan Debug Variant'
+                    : 'Debug: Mulai dengan Variant tertentu'}
+                </button>
+                <span className="text-[11px] text-stone-500">
+                  3 ronde + event &amp; altar
+                </span>
+              </div>
 
-        {/* 3-Battle Ladder + Collapsible Debug Mode */}
-        <section className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-800 bg-stone-900/90 p-5">
-          <div>
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold tracking-wider text-stone-300 uppercase">
-                Tangga 3 Battle (vs AI)
-              </h2>
-              <span className="text-[11px] text-stone-500">
-                1× Draw Rematch
-              </span>
+              {showDebugVariants && (
+                <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/80 p-3.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {DEBUG_VARIANTS.map((v) => {
+                      const active = selectedVariant === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setSelectedVariant(v.id)}
+                          className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                            active
+                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                              : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                          }`}
+                        >
+                          {v.label}{' '}
+                          <span className="ml-1 rounded bg-stone-800 px-1 py-0.5 font-mono text-[10px] text-amber-300">
+                            {v.tag}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onStartDebugRun(selectedVariant, boardMode)}
+                    className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
+                  >
+                    Launch Debug Run ({selectedVariant})
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="mt-3 space-y-2.5">
-              {([1, 2, 3] as const).map((num) => {
-                const def = getBattleDefinition(num, boardMode);
+          </div>
+
+          <div className="flex flex-col items-center justify-center border-t border-stone-800/80 bg-[#191512] p-5 lg:col-span-5 lg:border-l lg:border-t-0">
+            <div className="grid w-full max-w-[248px] grid-cols-6 overflow-hidden rounded-xl border-2 border-amber-500/30 shadow-xl">
+              {PREVIEW_BOARD.map((cell) => {
+                const isLight = cell.tone === 'light';
                 return (
                   <div
-                    key={num}
-                    className="flex items-start gap-3 rounded-xl border border-stone-800 bg-stone-950/70 p-3"
+                    key={cell.sq}
+                    className={`relative flex aspect-square items-center justify-center text-2xl ${
+                      isLight
+                        ? 'bg-[#e6d3b3] text-stone-900'
+                        : 'bg-[#7c5836] text-stone-950'
+                    }`}
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-200 text-2xl text-stone-950">
-                      {BATTLE_ICONS[num]}
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-amber-300">
-                        {def.title}
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-stone-400">
-                        {def.description}
-                      </p>
-                    </div>
+                    {cell.ring && (
+                      <span className="pointer-events-none absolute inset-1 rounded-full border-2 border-rose-500/80" />
+                    )}
+                    {cell.symbol && (
+                      <span
+                        className={
+                          cell.side === 'white'
+                            ? 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
+                            : 'text-stone-950'
+                        }
+                      >
+                        {cell.symbol}
+                      </span>
+                    )}
+                    {cell.badge && (
+                      <span
+                        className={`absolute right-0.5 top-0.5 rounded px-1 text-[8px] font-black leading-tight text-white shadow ${cell.badgeColor}`}
+                      >
+                        {cell.badge}
+                      </span>
+                    )}
                   </div>
                 );
               })}
             </div>
-          </div>
 
-          {/* Collapsible Debug Mode (Errata E12) */}
-          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
             <button
               type="button"
-              onClick={() => setShowDebug((prev) => !prev)}
-              className="flex w-full items-center justify-between text-left text-xs font-semibold text-stone-400 transition hover:text-stone-200"
+              onClick={cyclePreviewTheme}
+              title="Klik untuk ganti preview rival AI"
+              className="mt-3 flex w-full max-w-[248px] items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-950/75 px-3 py-2 text-left transition hover:border-amber-500/40"
             >
-              <span>Playtest / Debug Mode (Pilih Variant Manual)</span>
-              <span className="font-mono text-[11px]">
-                {showDebug ? '▲' : '▼'}
-              </span>
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-base ${previewAvatar.accentClass}`}
+              >
+                {previewAvatar.emoji}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[11px] font-bold text-stone-200">
+                    {previewAvatar.name}
+                  </span>
+                  <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-amber-400/80">
+                    Ganti Rival
+                  </span>
+                </div>
+                <p className="truncate text-[10px] italic text-stone-400">
+                  “{previewBanterText}”
+                </p>
+              </div>
             </button>
 
-            {showDebug && (
-              <div className="mt-3 flex flex-col gap-2 border-t border-stone-800 pt-3 sm:flex-row">
-                <select
-                  aria-label="Debug Starting Variant"
-                  value={debugVariant}
-                  onChange={(e) =>
-                    setDebugVariant(e.target.value as ActiveVariantId)
-                  }
-                  className="flex-1 rounded-lg border border-stone-700 bg-stone-800 px-3 py-2 text-xs text-stone-100"
-                >
-                  {STARTING_VARIANT_POOL.map((v) => (
-                    <option key={v} value={v}>
-                      {VARIANT_METADATA[v].name} —{' '}
-                      {VARIANT_METADATA[v].description}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => onStartDebugRun(debugVariant, boardMode)}
-                  className="rounded-lg border border-violet-600 bg-violet-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-600"
-                >
-                  Start Debug Run
-                </button>
-              </div>
-            )}
+            <div className="mt-2 flex w-full max-w-[248px] items-center justify-between text-[11px] text-stone-400">
+              <span>Preview Taktik Varian &amp; Capture</span>
+              <span className="font-mono text-amber-300/90">16v16 Chess</span>
+            </div>
           </div>
-        </section>
+        </div>
       </div>
     </div>
   );
