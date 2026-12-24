@@ -4,6 +4,8 @@ interface SetupFooterPanelsProps {
   feedbackFormUrl?: string;
 }
 
+const DEFAULT_FEEDBACK_FORM_URL = 'https://forms.gle/f54uLVRy9fhbPwGa9';
+
 const CHANGELOG_ENTRIES = [
   {
     tag: 'Polish',
@@ -13,7 +15,8 @@ const CHANGELOG_ENTRIES = [
   {
     tag: 'Audio',
     title: 'Web Audio SFX & Mute',
-    detail: 'Synthesizer move, capture, check, martyr, tombstone, dan achievement.',
+    detail:
+      'Synthesizer move, capture, check, martyr, tombstone, dan achievement.',
   },
   {
     tag: 'UI',
@@ -23,28 +26,34 @@ const CHANGELOG_ENTRIES = [
   {
     tag: 'Core',
     title: 'Boss Pulse & Swap Fate',
-    detail: 'Iron Bastion, Ash Pulse, dan tukar 2 bidak White tanpa akhiri giliran.',
+    detail:
+      'Iron Bastion, Ash Pulse, dan tukar 2 bidak White tanpa akhiri giliran.',
   },
 ];
 
 export function SetupFooterPanels({
-  feedbackFormUrl = 'https://docs.google.com/forms/',
+  feedbackFormUrl = DEFAULT_FEEDBACK_FORM_URL,
 }: SetupFooterPanelsProps) {
   const [activeTab, setActiveTab] = useState<'changelog' | 'feedback' | null>(
     null
   );
 
+  const safeHref = feedbackFormUrl.trim() || DEFAULT_FEEDBACK_FORM_URL;
+
   return (
     <section className="mt-3 rounded-xl border border-stone-800 bg-stone-950/75 px-3.5 py-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-stone-400">
-          Build <strong className="text-stone-200">v0.3-dev</strong> · Full Board 16v16
+          Build <strong className="text-stone-200">v0.3-dev</strong> · Full Board
+          16v16
         </span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() =>
-              setActiveTab((prev) => (prev === 'changelog' ? null : 'changelog'))
+              setActiveTab((prev) =>
+                prev === 'changelog' ? null : 'changelog'
+              )
             }
             className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition ${
               activeTab === 'changelog'
@@ -94,10 +103,11 @@ export function SetupFooterPanels({
       {activeTab === 'feedback' && (
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 pt-2.5">
           <p className="text-[11px] text-stone-400">
-            Punya bug, ide mutasi, atau rasa pacing yang kurang pas? Isi lewat Google Form.
+            Punya bug, ide mutasi, atau rasa pacing yang kurang pas? Isi lewat
+            Google Form.
           </p>
           <a
-            href={feedbackFormUrl}
+            href={safeHref}
             target="_blank"
             rel="noreferrer"
             className="rounded-md bg-sky-500 px-3 py-1.5 text-[11px] font-bold text-stone-950 transition hover:bg-sky-400"

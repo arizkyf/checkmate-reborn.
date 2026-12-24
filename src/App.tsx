@@ -110,9 +110,10 @@ import {
 
 type BlackControlMode = 'smart_ai' | 'random' | 'manual';
 
+const DEFAULT_FEEDBACK_FORM_URL = 'https://forms.gle/f54uLVRy9fhbPwGa9';
 const FEEDBACK_FORM_URL =
-  (import.meta.env.VITE_FEEDBACK_FORM_URL as string | undefined) ??
-  'https://docs.google.com/forms/';
+  (import.meta.env.VITE_FEEDBACK_FORM_URL as string | undefined)?.trim() ||
+  DEFAULT_FEEDBACK_FORM_URL;
 
 function extractAchievementIds(meta: MetaProgression): string[] {
   const raw = (meta as unknown as { unlockedAchievements?: unknown })
