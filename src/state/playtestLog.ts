@@ -17,6 +17,8 @@ import type {
   PlaytestRunLog,
 } from './types';
 
+const PLAYTEST_BUILD_VERSION = 'v0.2-live'; // ganti jadi 'v0.3-roguelite-dev' di branch dev
+
 const KNIGHT_OFFSETS: readonly [number, number][] = [
   [-2, -1],
   [-2, 1],
@@ -271,10 +273,25 @@ export function downloadPlaytestLogJson(log: PlaytestRunLog): void {
 export async function uploadPlaytestLogToSheet(
   log: PlaytestRunLog
 ): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const isProdHost = window.location.hostname === 'checkmate-reborn.pages.dev';
+  if (!isProdHost) {
+    console.info(
+      `[PlaytestLog] Skip upload di environment non-prod (${window.location.hostname})`
+    );
+    return;
+  }
+
   const webhookUrl = import.meta.env.VITE_PLAYTEST_WEBHOOK_URL as
     | string
     | undefined;
   if (!webhookUrl) return;
+
+  const payload = {
+    ...log,
+    env: 'prod',
+    buildVersion: PLAYTEST_BUILD_VERSION,
+  };
 
   try {
     await fetch(webhookUrl, {
@@ -283,7 +300,7 @@ export async function uploadPlaytestLogToSheet(
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
       },
-      body: JSON.stringify(log),
+      body: JSON.stringify(payload),
     });
   } catch (error) {
     console.warn('Gagal mengirim playtest log ke Google Sheets:', error);
