@@ -8,26 +8,27 @@ const DEFAULT_FEEDBACK_FORM_URL = 'https://forms.gle/f54uLVRy9fhbPwGa9';
 
 const CHANGELOG_ENTRIES = [
   {
+    tag: 'Boss',
+    title: 'Iron Bastion (Segel Besi)',
+    detail:
+      'Telegraph garis putus-putus, segel rantai 3 giliran White, serta log hazardEvent di move history.',
+  },
+  {
+    tag: 'Core',
+    title: 'Swap Fate & Time Freeze Legal',
+    detail:
+      'Transisi applySwapFate dan applyTimeFreeze menjaga legalitas skak dan status papan.',
+  },
+  {
     tag: 'Polish',
     title: 'Save Data Export & Reset',
     detail: 'Backup snapshot JSON dan reset save dua langkah di setup.',
   },
   {
-    tag: 'Audio',
-    title: 'Web Audio SFX & Mute',
+    tag: 'Audio & UI',
+    title: 'Web Audio SFX & Achievement Toast',
     detail:
-      'Synthesizer move, capture, check, martyr, tombstone, dan achievement.',
-  },
-  {
-    tag: 'UI',
-    title: 'Achievement Toast',
-    detail: 'Notifikasi antrean saat achievement baru terbuka.',
-  },
-  {
-    tag: 'Core',
-    title: 'Boss Pulse & Swap Fate',
-    detail:
-      'Iron Bastion, Ash Pulse, dan tukar 2 bidak White tanpa akhiri giliran.',
+      'Synthesizer aksi + antrean notifikasi achievement baru, plus .gitignore lebih bersih.',
   },
 ];
 
@@ -44,7 +45,7 @@ export function SetupFooterPanels({
     <section className="mt-3 rounded-xl border border-stone-800 bg-stone-950/75 px-3.5 py-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-stone-400">
-          Build <strong className="text-stone-200">v0.3-dev</strong> · Full Board
+          Build <strong className="text-stone-200">v0.4.0</strong> · Full Board
           16v16
         </span>
         <div className="flex items-center gap-1.5">
