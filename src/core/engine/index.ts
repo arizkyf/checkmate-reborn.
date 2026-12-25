@@ -42,11 +42,22 @@ export { buildRepetitionKey, hasInsufficientMaterial } from './repetition';
 
 export {
   applyMove,
+  applySwapFate,
+  applyTimeFreeze,
   createCustomGameState,
   createInitialGameState,
   evaluateBoardStatus,
   skipBonusAction,
 } from './gameState';
+
+export {
+  applyIronBastionSeal,
+  cloneBossRule,
+  createIronBastionRule,
+  isPieceSealedByBoss,
+  releaseOrGuardIronBastion,
+  telegraphIronBastion,
+} from './hazard';
 
 export {
   canCaptureTarget,

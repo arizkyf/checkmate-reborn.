@@ -80,11 +80,32 @@ export interface Move {
   specialAction?: SpecialActionKind;
 }
 
+export type BossRuleId = 'iron_bastion';
+
+export interface BossRuleState {
+  id: BossRuleId;
+  name: string;
+  everyTurns: number;
+  telegraphedSquare: Square | null;
+  sealedSquare: Square | null;
+  sealedPieceId: string | null;
+  sealedTurnsRemaining: number;
+}
+
+export type HazardEventKind = 'telegraphed' | 'sealed' | 'broken' | 'released';
+
+export interface HazardEvent {
+  kind: HazardEventKind;
+  square: Square;
+  pieceId?: string;
+}
+
 export interface MoveRecord {
   move: Move;
   repetitionKey: string;
   isCheck: boolean;
   turnNumber: number;
+  hazardEvent?: HazardEvent | null;
 }
 
 export type GameStatus =
@@ -109,6 +130,7 @@ export interface GameState {
   status: GameStatus;
   winner: Side | null;
   isInCheck: boolean;
+  bossRule?: BossRuleState | null;
 }
 
 export interface StartingPieceSpec {
