@@ -43,6 +43,8 @@ import {
   VARIANT_METADATA,
 } from './core/constants';
 import {
+  applySwapFate,
+  applyTimeFreeze,
   getAllPieces,
   getLegalMovesForSquare,
   getPieceAt,
@@ -60,6 +62,7 @@ import {
 } from './core/run';
 import type {
   GameStatus,
+  HazardEvent,
   Move,
   PendingBonusAction,
   PromotionPieceType,
@@ -85,7 +88,7 @@ import {
   skipBattleBonus,
   startDrawRematch,
 } from './state';
-import { getBossMechanicForNode } from './state/bossMechanics';
+import { getBossMechanicForBattle } from './state/bossMechanics';
 import {
   loadMetaProgression,
   type MetaProgression,
@@ -193,6 +196,20 @@ function formatSpecialTag(action?: Move['specialAction']): string {
   }
 }
 
+function formatHazardTag(event?: HazardEvent | null): string {
+  if (!event) return '';
+  switch (event.kind) {
+    case 'telegraphed':
+      return ` [Telegraph ${event.square.toUpperCase()}]`;
+    case 'sealed':
+      return ` [Segel ${event.square.toUpperCase()}]`;
+    case 'broken':
+      return ` [Segel Batal ${event.square.toUpperCase()}]`;
+    case 'released':
+      return ` [Segel Lepas ${event.square.toUpperCase()}]`;
+  }
+}
+
 const BANTER_STYLES: Record<BanterMessage['tone'], string> = {
   roast: 'border-rose-600/70 bg-rose-950/75 text-rose-100',
   threat: 'border-amber-600/70 bg-amber-950/75 text-amber-100',
@@ -238,10 +255,6 @@ export function App() {
   const [swapFateCharges, setSwapFateCharges] = useState(1);
   const [swapFateMode, setSwapFateMode] = useState(false);
   const [swapFirstSquare, setSwapFirstSquare] = useState<Square | null>(null);
-  const [lastBossPulseTurn, setLastBossPulseTurn] = useState<number | null>(
-    null
-  );
-  const lastPulseRef = useRef<number | null>(null);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<Square | null>(null);
@@ -434,8 +447,8 @@ export function App() {
 
   const gameState = runState.currentGameState;
   const activeBossMechanic = useMemo(
-    () => getBossMechanicForNode(rogueRun.currentNode, runState.battleNumber),
-    [rogueRun.currentNode, runState.battleNumber]
+    () => getBossMechanicForBattle(runState.battleNumber),
+    [runState.battleNumber]
   );
 
   useEffect(() => {
@@ -446,18 +459,26 @@ export function App() {
       gameState.sideToMove === 'black' &&
       (gameState.status === 'playing' || gameState.status === 'check')
     ) {
-      setRunState((prev) => {
-        if (!prev.currentGameState) return prev;
-        return {
-          ...prev,
-          currentGameState: {
-            ...prev.currentGameState,
-            sideToMove: 'white',
-            turnNumber: prev.currentGameState.turnNumber + 1,
-          },
-        };
-      });
-      setTimeFreezeActive(false);
+      try {
+        const nextGameState = applyTimeFreeze(gameState);
+        setRunState((prev) =>
+          prev.currentGameState
+            ? { ...prev, currentGameState: nextGameState }
+            : prev
+        );
+        setBanter({
+          tone: 'impressed',
+          text: 'Hei... curang! Kenapa waktuku dibekukan?!',
+        });
+      } catch {
+        setForbiddenRelics((prev) => prev + 1);
+        setBanter({
+          tone: 'threat',
+          text: 'Time Freeze gagal: Raja Black sedang dalam skak.',
+        });
+      } finally {
+        setTimeFreezeActive(false);
+      }
       return;
     }
 
@@ -509,20 +530,15 @@ export function App() {
 
           const statusAfter =
             nextRun.currentGameState?.status ?? gameState.status;
-          const nextTurn =
-            nextRun.currentGameState?.turnNumber ?? gameState.turnNumber;
-          const shouldTriggerBossPulse =
-            activeBossMechanic !== null &&
-            nextTurn > 0 &&
-            nextTurn % activeBossMechanic.triggerEveryTurns === 0 &&
-            lastPulseRef.current !== nextTurn;
+          const latestHazard =
+            nextRun.currentGameState?.moveHistory[
+              nextRun.currentGameState.moveHistory.length - 1
+            ]?.hazardEvent;
 
-          if (shouldTriggerBossPulse && activeBossMechanic) {
-            lastPulseRef.current = nextTurn;
-            setLastBossPulseTurn(nextTurn);
+          if (latestHazard && activeBossMechanic) {
             setBanter({
               tone: 'threat',
-              text: `[${activeBossMechanic.name}] ${activeBossMechanic.pulseBanter}`,
+              text: `[${activeBossMechanic.name}] ${formatHazardTag(latestHazard).trim()}`,
             });
           } else {
             setBanter(
@@ -622,8 +638,6 @@ export function App() {
     setTimeFreezeActive(false);
     setSwapFateMode(false);
     setSwapFirstSquare(null);
-    setLastBossPulseTurn(null);
-    lastPulseRef.current = null;
     prevHistoryLengthRef.current = 0;
   }
 
@@ -908,10 +922,6 @@ export function App() {
     setForbiddenRelics((prev) => prev - 1);
     setTimeFreezeActive(true);
     playSfx('tombstone');
-    setBanter({
-      tone: 'impressed',
-      text: 'Hei... curang! Kenapa waktuku dibekukan?!',
-    });
     commitMeta(
       (prev) =>
         unlockAchievements(prev, {
@@ -972,34 +982,28 @@ export function App() {
         return;
       }
 
-      setRunState((prev) => {
-        if (!prev.currentGameState) return prev;
-        const nextBoard = { ...prev.currentGameState.board };
-        const pieceA = nextBoard[swapFirstSquare];
-        const pieceB = nextBoard[square];
-        if (!pieceA || !pieceB) return prev;
-
-        nextBoard[swapFirstSquare] = { ...pieceB, position: swapFirstSquare };
-        nextBoard[square] = { ...pieceA, position: square };
-
-        return {
-          ...prev,
-          currentGameState: {
-            ...prev.currentGameState,
-            board: nextBoard,
-          },
-        };
-      });
-
-      setSwapFateCharges((prev) => Math.max(0, prev - 1));
-      setSwapFateMode(false);
-      setSwapFirstSquare(null);
-      setSelectedSquare(null);
-      playSfx('move');
-      setBanter({
-        tone: 'impressed',
-        text: `Swap Fate! Posisi ${swapFirstSquare.toUpperCase()} & ${square.toUpperCase()} tertukar.`,
-      });
+      try {
+        const nextGameState = applySwapFate(gameState, swapFirstSquare, square);
+        setRunState((prev) =>
+          prev.currentGameState
+            ? { ...prev, currentGameState: nextGameState }
+            : prev
+        );
+        setSwapFateCharges((prev) => Math.max(0, prev - 1));
+        setSwapFateMode(false);
+        setSwapFirstSquare(null);
+        setSelectedSquare(null);
+        playSfx('move');
+        setBanter({
+          tone: 'impressed',
+          text: `Swap Fate! Posisi ${swapFirstSquare.toUpperCase()} & ${square.toUpperCase()} tertukar.`,
+        });
+      } catch {
+        setBanter({
+          tone: 'threat',
+          text: 'Swap Fate tidak valid: tidak boleh membiarkan Raja dalam skak.',
+        });
+      }
       return;
     }
 
@@ -1437,6 +1441,7 @@ export function App() {
     tone: 'neutral',
     text: 'Ayo mulai. Tunjukkan langkah pertamamu.',
   };
+  const bossRule = gameState.bossRule;
 
   return (
     <>
@@ -1542,9 +1547,11 @@ export function App() {
                     className="rounded bg-rose-950/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 ring-1 ring-rose-600/60"
                   >
                     Boss: {activeBossMechanic.name}
-                    {lastBossPulseTurn !== null
-                      ? ` · T${lastBossPulseTurn}`
-                      : ''}
+                    {bossRule?.sealedSquare
+                      ? ` · Segel ${bossRule.sealedSquare.toUpperCase()}`
+                      : bossRule?.telegraphedSquare
+                        ? ` · Target ${bossRule.telegraphedSquare.toUpperCase()}`
+                        : ''}
                   </span>
                 )}
                 <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-semibold text-stone-400">
@@ -1846,6 +1853,7 @@ export function App() {
                             ? ` =${entry.move.promotion[0].toUpperCase()}`
                             : ''}
                           {formatSpecialTag(entry.move.specialAction)}
+                          {formatHazardTag(entry.hazardEvent)}
                         </span>
                         {entry.isCheck && (
                           <span className="font-semibold text-rose-400">+</span>

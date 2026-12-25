@@ -1,4 +1,8 @@
-export type BossMechanicId = 'iron_bastion' | 'sovereign_pulse';
+import { createIronBastionRule } from '../core/engine/hazard';
+import type { BossRuleState } from '../core/types';
+import type { BattleNumber } from './types';
+
+export type BossMechanicId = 'iron_bastion';
 
 export interface BossMechanicSpec {
   id: BossMechanicId;
@@ -8,31 +12,23 @@ export interface BossMechanicSpec {
   pulseBanter: string;
 }
 
-export function getBossMechanicForNode(
-  node: number,
-  battleNumber: number
+const IRON_BASTION_SPEC: BossMechanicSpec = {
+  id: 'iron_bastion',
+  name: 'Iron Bastion',
+  triggerEveryTurns: 3,
+  summary:
+    'Setiap 3 giliran White, bidak non-Raja termahal ditandai lalu tersegel 1 giliran (tidak bisa bergerak, tetap menyerang).',
+  pulseBanter: 'Benteng besi terkunci. Coba tembus kalau bisa.',
+};
+
+export function getBossMechanicForBattle(
+  battleNumber: BattleNumber
 ): BossMechanicSpec | null {
-  if (node >= 5 || battleNumber >= 3) {
-    return {
-      id: 'sovereign_pulse',
-      name: 'Ash Pulse',
-      triggerEveryTurns: 5,
-      summary:
-        'Setiap 5 giliran Black, Sovereign of Ash mengirim gelombang tekanan (banter & status peringatan).',
-      pulseBanter: 'Abu berputar... satu kesalahan lagi dan rajamu runtuh.',
-    };
-  }
+  return battleNumber === 2 ? IRON_BASTION_SPEC : null;
+}
 
-  if (node === 3 || battleNumber === 2) {
-    return {
-      id: 'iron_bastion',
-      name: 'Iron Bastion',
-      triggerEveryTurns: 6,
-      summary:
-        'Setiap 6 giliran Black, barisan besi mengencang dan memberi peringatan tempo.',
-      pulseBanter: 'Benteng besi terkunci. Coba tembus kalau bisa.',
-    };
-  }
-
-  return null;
+export function createInitialBossRuleForBattle(
+  battleNumber: BattleNumber
+): BossRuleState | null {
+  return battleNumber === 2 ? createIronBastionRule() : null;
 }

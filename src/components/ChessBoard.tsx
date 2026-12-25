@@ -30,6 +30,9 @@ export function ChessBoard({
       ? gameState.moveHistory[gameState.moveHistory.length - 1].move
       : null;
 
+  const telegraphedSquare = gameState.bossRule?.telegraphedSquare ?? null;
+  const sealedSquare = gameState.bossRule?.sealedSquare ?? null;
+
   const legalTargetMap = new Map<Square, Move>();
   for (const move of legalMoves) {
     legalTargetMap.set(move.to, move);
@@ -51,6 +54,8 @@ export function ChessBoard({
             const isLegalTarget = Boolean(legalMove);
             const isCapture = Boolean(legalMove && legalMove.capturedPieceType);
             const isTombstone = tombstoneSquare === square;
+            const isTelegraphed = telegraphedSquare === square;
+            const isSealed = sealedSquare === square;
             const isInCheckKing =
               gameState.status === 'check' &&
               piece?.type === 'king' &&
@@ -72,11 +77,38 @@ export function ChessBoard({
                 key={square}
                 type="button"
                 onClick={() => onSquareClick(square)}
-                aria-label={`${square}${piece ? ` ${piece.side} ${piece.type}` : ''}${isTombstone ? ' tombstone echo' : ''}`}
+                aria-label={`${square}${piece ? ` ${piece.side} ${piece.type}` : ''}${isTombstone ? ' tombstone echo' : ''}${isTelegraphed ? ' iron bastion telegraph' : ''}${isSealed ? ' iron bastion sealed' : ''}`}
                 className={`relative flex h-11 w-11 items-center justify-center transition-colors sm:h-14 sm:w-14 md:h-16 md:w-16 ${bgClass} ${
                   isTombstone ? 'ring-2 ring-inset ring-purple-400/80' : ''
+                } ${
+                  isSealed ? 'ring-2 ring-inset ring-rose-500/90' : ''
                 } hover:brightness-105 focus:outline-none`}
               >
+                {/* Telegraph Iron Bastion: garis putus-putus */}
+                {isTelegraphed && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-1 z-10 animate-pulse rounded-sm border-2 border-dashed border-amber-400"
+                    title={`Iron Bastion Telegraph (${square.toUpperCase()})`}
+                  />
+                )}
+
+                {/* Sealed Iron Bastion: rantai & badge */}
+                {isSealed && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-10 bg-rose-950/25"
+                    />
+                    <span
+                      className="pointer-events-none absolute left-0.5 top-0.5 z-20 rounded bg-rose-950/90 px-1 text-[10px] leading-tight text-rose-200 ring-1 ring-rose-500/70"
+                      title={`Tersegel Segel Besi (${square.toUpperCase()})`}
+                    >
+                      ⛓️
+                    </span>
+                  </>
+                )}
+
                 {/* Koordinat Rank (kolom paling kiri) */}
                 {fIdx === 0 && (
                   <span

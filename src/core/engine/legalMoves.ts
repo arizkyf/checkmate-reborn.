@@ -3,6 +3,7 @@ import { isKingInCheck, isSquareAttackedBy } from './attacks';
 import { cloneBoard, getAllPieces, getPieceAt } from './board';
 import { getOpponentSide } from './coordinates';
 import { generateBloodboundRetreatMoves } from './evolution';
+import { isPieceSealedByBoss } from './hazard';
 import { generatePseudoLegalMovesForPiece } from './pseudoMoves';
 import { generatePhantomStepMoves } from './variants';
 
@@ -258,6 +259,10 @@ export function getLegalMovesForSquare(
     return [];
   }
 
+  if (piece.side === 'white' && isPieceSealedByBoss(state, piece.id)) {
+    return [];
+  }
+
   const pseudoMoves = generatePseudoLegalMovesForPiece(state.board, piece);
   const legal = filterLegalMainActionMoves(
     state.board,
@@ -278,12 +283,16 @@ export function getLegalMovesForSquare(
 export function getLegalMovesForBoardSide(
   board: BoardMap,
   side: Side,
-  castlingEnabled = false
+  castlingEnabled = false,
+  bossRule: GameState['bossRule'] = null
 ): Move[] {
   const pieces = getAllPieces(board, side);
   const legalMoves: Move[] = [];
 
   for (const piece of pieces) {
+    if (side === 'white' && isPieceSealedByBoss({ bossRule }, piece.id)) {
+      continue;
+    }
     const pseudoMoves = generatePseudoLegalMovesForPiece(board, piece);
     legalMoves.push(...filterLegalMainActionMoves(board, side, pseudoMoves));
     if (castlingEnabled && piece.type === 'king') {
@@ -309,5 +318,10 @@ export function getAllLegalMoves(
       : [];
   }
 
-  return getLegalMovesForBoardSide(state.board, side, state.castlingEnabled);
+  return getLegalMovesForBoardSide(
+    state.board,
+    side,
+    state.castlingEnabled,
+    state.bossRule ?? null
+  );
 }
